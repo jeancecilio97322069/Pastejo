@@ -1031,6 +1031,7 @@ svg.pausa{width:.85em;height:.85em;vertical-align:-.05em;display:inline-block}
 .eqcvabas{flex-basis:100%}.eqcvabas>span{font-size:12.5px;color:var(--mut)}
 .lreg{font-size:12px;font-weight:700;color:var(--mata);text-transform:uppercase;letter-spacing:.3px}
 .lalerta{font-size:12px;background:#FFF1E6;border:1px solid #E9A66B;border-radius:6px;padding:4px 7px;margin:3px 0;color:#7A3B0C}
+.semgeo{font-size:11.5px;color:#B4532E;font-weight:600;margin-top:3px;display:flex;flex-direction:column;gap:2px}.semgeo select{font-size:12px;padding:2px 4px;max-width:200px}
 .zoogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
 .card.zoo table,.pinfo table{width:100%;border-collapse:collapse}
 .card.zoo th,.pinfo th{text-align:left;font-weight:600;color:var(--mut);font-size:13px;padding:5px 8px 5px 0;white-space:nowrap;width:1%}
@@ -1148,7 +1149,7 @@ details.mais .bmanter{width:100%;margin:2px 0 8px}
         <label class="f" style="flex-direction:row;align-items:center">Prefixo <input type="text" id="numPref" value="" placeholder="(nenhum)" style="width:80px"></label>
         <label class="f" style="flex-direction:row;align-items:center">Começar em <input type="number" id="numIni" value="1" min="1" style="width:64px"></label>
         <span class="hint" id="numInfo" style="margin:0"></span></span>
-      <span class="hint so-admin" style="margin:0">Fora desse modo, clique num pasto para editar nome, região, posição e dias.</span>
+      <span class="hint so-admin" style="margin:0">Fora desse modo, clique num pasto para ver animais, peso e lotação. Nome, região e dias se editam em Configurações ou no Manejo.</span>
     </div>
     <div id="mapBox"><div id="map"></div></div>
     <div class="leg"><span><i style="background:#C0392B"></i>com gado (pasto em uso/degradação)</span><span id="legMant"></span><span><i class="grad"></i>em recuperação (fica mais verde conforme recupera)</span><span><i style="background:var(--ok)"></i>pronto</span>
@@ -2933,7 +2934,7 @@ function renderConfig() {
   $('tbP').innerHTML = regioes().map(r => { const dr = datasReg(r); return cabReg(r) + seqReg(r).map((p, i, arr) => `<tr data-id="${p.id}">
     <td class="ord"><button data-a="up" ${i ? '' : 'disabled'} aria-label="Subir">▲</button><button data-a="dn" ${i < arr.length - 1 ? '' : 'disabled'} aria-label="Descer">▼</button></td>
     <td class="pos">${i + 1}º${dr[p.id] ? `<div class="t">${dr[p.id]}</div>` : ''}</td>
-    <td><input type="text" data-f="nome" value="${esc(p.nome)}"></td>
+    <td><input type="text" data-f="nome" value="${esc(p.nome)}">${p.geo ? '' : `<div class="semgeo">sem desenho no mapa<select data-geo aria-label="Usar o desenho de outro pasto"><option value="">usar o desenho de…</option>${optGeo(p)}</select></div>`}</td>
     <td><input type="text" data-f="reg" value="${esc(regDe(p))}" list="dlReg" placeholder="Região" style="min-width:100px"></td>
     <td class="n"><input type="number" data-f="ha" value="${p.ha != null ? (+p.ha).toFixed(4) : ''}" step="0.0001" min="0" style="width:96px"></td>
     <td><input type="number" data-f="ocup" value="${p.ocup ?? ''}" placeholder="${ST.cfg.ocup}" min="0.25" step="0.25"></td>
@@ -3024,6 +3025,7 @@ function renderConfig() {
       if (!l) return toast('Escolha o lote.');
       confirmarMudanca(l, p.id, t);
     };
+    const sg = tr.querySelector('[data-geo]'); if (sg) sg.onchange = () => { if (sg.value) usarDesenho(p, P(sg.value)); sg.value = ''; };
     tr.querySelector('[data-a="up"]').onclick = () => { moverNaRegiao(p, posNaReg(p) - 2); mudou(); };
     tr.querySelector('[data-a="dn"]').onclick = () => { moverNaRegiao(p, posNaReg(p)); mudou(); };
     tr.querySelector('[data-a="del"]').onclick = () => {
@@ -3842,6 +3844,23 @@ function lixoGravar(id, item) { // item null = tira da lixeira
   else { ST.lixo = (ST.lixo || []).filter(x => x.id !== id); if (item) ST.lixo.push(item); }
 }
 const lixoRot = x => `${x.tipo === 'lote' ? (/^lote\b/i.test(x.nome) ? '' : 'Lote ') : 'Pasto '}${x.nome}${x.reg && x.tipo !== 'lote' ? ' (' + x.reg + ')' : ''}`;
+// pastos que estão no mapa (com desenho), para ligar a um pasto cadastrado sem desenho
+function optGeo(p) {
+  return regioes().map(r => { const ps = seqReg(r).filter(x => x.geo && x.id !== p.id); return ps.length ? `<optgroup label="${esc(regNome(r))}">${ps.map(x => `<option value="${x.id}">${esc(x.nome)} (${esc(regNome(r))})</option>`).join('')}</optgroup>` : ''; }).join('');
+}
+// o pasto sem desenho recebe o polígono do outro; o outro (duplicado do mapa) vai para a lixeira
+function usarDesenho(p, y) {
+  if (!p || !y || !y.geo) return;
+  if (ocupante(y.id) && ocupante(p.id)) return toast(`Os dois pastos estão com gado. Tire o lote de um deles antes.`, 5000);
+  const evY = ST.ev.filter(e => e.pasto === y.id);
+  if (!confirm(`O pasto ${p.nome} (${regNome(regDe(p))}) vai usar o desenho do ${y.nome} (${regNome(regDe(y))}).\n\n${y.nome} (${regNome(regDe(y))}) é a cópia do mapa e vai para a LIXEIRA${evY.length ? `; o histórico dele (${evY.length} pastejo(s)) passa para o ${p.nome}` : ''}. Continuar?`)) return;
+  p.geo = y.geo; if (y.ha) p.ha = y.ha;
+  evY.forEach(e => { e.pasto = p.id; });
+  SIL.add(y.id);
+  try { paraLixeira('pasto', y); } finally { SIL.delete(y.id); }
+  mudou(`Pasto ${p.nome} (${regNome(regDe(p))}) passou a usar o desenho de ${y.nome} (${regNome(regDe(y))})`);
+  toast(`${p.nome} agora aparece no mapa.`);
+}
 function paraLixeira(tipo, obj) {
   const arr = tipo === 'pasto' ? ST.pastos : ST.lotes, idx = arr.indexOf(obj);
   if (idx < 0) return;
