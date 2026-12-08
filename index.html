@@ -3113,7 +3113,20 @@ $('bAddP').onclick = () => {
   $('nPN').value = ''; $('nPA').value = ''; mudou();
 };
 $('bOrdP').onclick = () => { ST.pastos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true, sensitivity: 'base' })); agrupar(); mudou(); };
-$('fReg').onchange = () => { ST.cfg.filtro = $('fReg').value; primeiraVista = true; mudou(); if (abaAtual === 'mapa') renderMapa(); };
+$('fReg').onchange = () => { // filtro é só de visualização: não sincroniza, redesenha e enquadra na hora
+  ST.cfg.filtro = $('fReg').value; if (!NV.on) salvar().catch(() => { });
+  primeiraVista = true; render();
+  if (abaAtual === 'mapa') { renderMapa(); setTimeout(enquadrarFiltro, 60); }
+};
+function enquadrarFiltro() { // zoom nos pastos visíveis; sem pasto desenhado, na área da região
+  if (!map) return;
+  map.invalidateSize(false);
+  const pts = [];
+  ST.pastos.forEach(p => { if (p.geo && visivel(p)) p.geo[0].forEach(v => pts.push(v)); });
+  if (!pts.length && filtro() !== '*') macros().filter(m => m.nome === filtro()).forEach(m => m.geo.forEach(r => r[0].forEach(v => pts.push(v))));
+  if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [20, 20], animate: false });
+  primeiraVista = false;
+}
 $('bAddL').onclick = () => {
   const nome = $('nLN').value.trim() || 'Lote ' + (ST.lotes.length + 1);
   const cab = +$('nLC').value;
@@ -3360,10 +3373,7 @@ function renderMapa() {
   map.invalidateSize(false);
   gP.clearLayers(); for (const k in polys) delete polys[k];
   const t = now(), bounds = [];
-  macros().filter(m => filtro() === '*' || m.nome === filtro()).forEach(m => m.geo.forEach(rings => { // contorno das regiões gerais
-    L.polygon(rings, { color: '#FFD54A', weight: 2.5, dashArray: '8 6', fill: false, interactive: false }).addTo(gP);
-    if (filtro() !== '*') rings[0].forEach(v => bounds.push(v));
-  }));
+
   ST.pastos.forEach(p => {
     if (!p.geo || !visivel(p)) return;
     const i = posNaReg(p) - 1;
@@ -3393,7 +3403,7 @@ function renderMapa() {
   if (numerando) poly0();
   const sem = ST.pastos.filter(p => !p.geo && visivel(p)).length;
   $('mapSemGeo').textContent = !ST.pastos.length ? 'Importe os pastos (KMZ/SHP) para ver o mapa.' : sem ? `${sem} pasto(s) sem desenho: importe o KMZ ou SHP com o mesmo nome para aparecerem aqui.` : '';
-  if (bounds.length && primeiraVista) { map.fitBounds(L.latLngBounds(bounds), { padding: [20, 20] }); primeiraVista = false; }
+  if (bounds.length && primeiraVista) { map.fitBounds(L.latLngBounds(bounds), { padding: [20, 20], animate: false }); primeiraVista = false; }
 }
 // numerar clicando / editar pasto pelo mapa
 let numerando = false; const proxNum = {};
