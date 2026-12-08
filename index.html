@@ -1031,6 +1031,11 @@ svg.pausa{width:.85em;height:.85em;vertical-align:-.05em;display:inline-block}
 .eqcvabas{flex-basis:100%}.eqcvabas>span{font-size:12.5px;color:var(--mut)}
 .lreg{font-size:12px;font-weight:700;color:var(--mata);text-transform:uppercase;letter-spacing:.3px}
 .lalerta{font-size:12px;background:#FFF1E6;border:1px solid #E9A66B;border-radius:6px;padding:4px 7px;margin:3px 0;color:#7A3B0C}
+.ppnome{margin-top:8px;border-top:1px solid var(--linha);padding-top:6px}
+.ppnome summary{cursor:pointer;font-weight:600;color:var(--mata);font-size:13px}
+.ppnome label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);margin-top:5px}
+.ppnome input{padding:5px 7px;font-size:14px}
+.ppnome label.ppchk{flex-direction:row;align-items:center;gap:5px}.ppnome label.ppchk input{width:auto;flex:none;margin:0}
 .semgeo{font-size:11.5px;color:#B4532E;font-weight:600;margin-top:3px;display:flex;flex-direction:column;gap:2px}.semgeo select{font-size:12px;padding:2px 4px;max-width:200px}
 .zoogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px}
 .card.zoo table,.pinfo table{width:100%;border-collapse:collapse}
@@ -3361,9 +3366,28 @@ function cliquePasto(p, latlng) {
     ${ln('Peso estimado atual', c.peso ? fNum(c.peso, 1) + ' kg' : '—')}
     ${ln('Lotação bruta', c.lb != null ? fNum(c.lb, 2) + ' UA/ha' : '—')}
     ${ln('Lotação líquida', c.ll != null ? fNum(c.ll, 2) + ' UA/ha' : '—')}
-  </table>${abaPermitida('pastos') ? '<button class="peq" id="ppZoo" style="width:100%;margin-top:6px">Editar na aba Pastos</button>' : ''}</div>`;
+  </table>${abaPermitida('pastos') ? '<button class="peq" id="ppZoo" style="width:100%;margin-top:6px">Editar na aba Pastos</button>' : ''}
+  ${NV.on && NV.papel === 'campo' ? '' : `<details class="ppnome"><summary>✎ Editar nome do pasto</summary>
+    <label>Fazenda / região<input id="ppR" value="${esc(r)}" list="dlReg"></label>
+    <label class="ppchk"><input type="checkbox" id="ppRall" checked> renomear a região inteira (${seqReg(r).length} piquetes)</label>
+    <div style="display:flex;gap:6px"><label style="flex:2">Nome do pasto<input id="ppN" value="${esc(p.nome)}"></label>
+    <label style="flex:1">Posição<input id="ppO" type="number" min="1" max="${seqReg(r).length}" value="${posNaReg(p)}"></label></div>
+    <button class="pri" id="ppS" style="width:100%;margin-top:6px">Salvar nome</button>
+    <div class="t">O nome muda em todas as abas; o histórico continua ligado ao pasto.</div></details>`}</div>`;
   const pop = L.popup({ maxWidth: 300 }).setLatLng(latlng).setContent(html).openOn(map);
-  setTimeout(() => { const el = pop.getElement(), b = el && el.querySelector('#ppZoo'); if (b) b.onclick = () => { map.closePopup(); if (ST.cfg.filtro !== '*') ST.cfg.filtro = r; abrirAba('pastos'); setTimeout(() => { const cd = document.querySelector(`.card.zoo[data-reg="${CSS.escape(r)}"]`); if (cd) cd.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 100); }; }, 0);
+  setTimeout(() => { const el = pop.getElement(), sv = el && el.querySelector('#ppS');
+    if (sv) sv.onclick = () => {
+      const q = ST.pastos.find(x => x.id === p.id); if (!q) { map.closePopup(); return toast('Esse pasto não está mais na lista.'); }
+      const nome = el.querySelector('#ppN').value.trim(), nr = el.querySelector('#ppR').value.trim(), todos = el.querySelector('#ppRall').checked, pos = +el.querySelector('#ppO').value;
+      if (!nome) return toast('Informe o nome do pasto.');
+      const rAnt = regDe(q), dup = ST.pastos.find(x => x !== q && x.nome.trim().toLowerCase() === nome.toLowerCase() && regDe(x).toLowerCase() === ((nr && nr !== rAnt && !todos) ? nr : (todos && nr ? nr : rAnt)).toLowerCase());
+      if (dup && !confirm(`Já existe um pasto ${nome} em ${regNome(regDe(dup))}. Salvar assim mesmo?`)) return;
+      q.nome = nome;
+      if (nr && nr !== rAnt) { if (todos) renomearRegiao(rAnt, nr); else { q.reg = nr; agrupar(); } }
+      if (pos >= 1 && pos !== posNaReg(q)) moverNaRegiao(q, pos - 1);
+      map.closePopup(); mudou(); toast(`Pasto salvo: ${regNome(regDe(q))} - ${q.nome}.`);
+    };
+    const b = el && el.querySelector('#ppZoo'); if (b) b.onclick = () => { map.closePopup(); if (ST.cfg.filtro !== '*') ST.cfg.filtro = r; abrirAba('pastos'); setTimeout(() => { const cd = document.querySelector(`.card.zoo[data-reg="${CSS.escape(r)}"]`); if (cd) cd.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 100); }; }, 0);
 }
 function centroInterno(geo) { // ponto interno do pasto para o rótulo (usa a mesma rotina do divisor)
   const lat0 = geo[0][0][0] * Math.PI / 180, k = 111320;
@@ -3845,6 +3869,15 @@ function lixoGravar(id, item) { // item null = tira da lixeira
 }
 const lixoRot = x => `${x.tipo === 'lote' ? (/^lote\b/i.test(x.nome) ? '' : 'Lote ') : 'Pasto '}${x.nome}${x.reg && x.tipo !== 'lote' ? ' (' + x.reg + ')' : ''}`;
 // pastos que estão no mapa (com desenho), para ligar a um pasto cadastrado sem desenho
+// renomeia a região em tudo: piquetes, lotes, dados da aba Pastos, pausa e filtro
+function renomearRegiao(de, para) {
+  if (!para || de === para) return;
+  ST.pastos.forEach(x => { if (regDe(x) === de) x.reg = para; });
+  ST.lotes.forEach(l => { if ((l.reg || '').trim() === de) l.reg = para; });
+  ['zoo', 'pausa'].forEach(k => { const o = ST.cfg[k]; if (o && o[de] != null && o[para] == null) { ST.cfg[k] = Object.assign({}, o); ST.cfg[k][para] = o[de]; delete ST.cfg[k][de]; } });
+  if (ST.cfg.filtro === de) ST.cfg.filtro = para;
+  agrupar();
+}
 function optGeo(p) {
   return regioes().map(r => { const ps = seqReg(r).filter(x => x.geo && x.id !== p.id); return ps.length ? `<optgroup label="${esc(regNome(r))}">${ps.map(x => `<option value="${x.id}">${esc(x.nome)} (${esc(regNome(r))})</option>`).join('')}</optgroup>` : ''; }).join('');
 }
