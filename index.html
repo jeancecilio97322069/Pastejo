@@ -3708,7 +3708,7 @@ function renderPlanilha() {
       </tbody></table></div><div class="hint">Vazio = usa o padrão da fazenda (${ST.cfg.ocup} dias no pasto, ${ST.cfg.desc} de recuperação).</div></details>`;
     const pz = pausaDe(r), bPausa = ag.occ ? `<button class="peq" data-pausar="${esc(r)}">⏸ Pausar rotação</button>` : pz ? `<button class="peq pri" data-retomar="${esc(r)}">Retomar rotação</button>` : '';
     const cab = `<div class="pltit"><b>${esc(regNome(r))}</b>${bPausa}<span>${l ? `<span class="dot" style="background:${l.cor}"></span>${esc(l.nome)}${l.cab ? ' · ' + l.cab + ' cab.' : ''}` : 'sem lote'} · gira ${esc(giro)}</span>${sentido}</div>${ed}`;
-    if (!ag.occ) return `<div class="card pl">${cab}<div class="hint" style="margin:0 0 6px">${pz ? `<b>⏸ Rotação pausada desde ${fDT(pz)}</b> — os pastos estão em recuperação. ` : ''}Sem gado nesta região. Informe em qual pasto a boiada entrou e quando:</div>
+    if (!ag.occ) return `<div class="card pl">${cab}<div class="hint" style="margin:0 0 6px">${pz ? `<b>⏸ Rotação pausada desde ${fDT(pz)}</b> — os pastos estão em recuperação. ` : ''}Sem gado nesta região. Informe em qual pasto a boiada entrou e quando (se a região não tiver lote, ele é criado na hora):</div>
       <div class="tw"><table><tbody>${q.map(p => `<tr data-p="${p.id}"><td><b>${esc(p.nome)}</b></td><td><input type="date" data-c="novo" aria-label="Entrada no ${esc(p.nome)}"></td></tr>`).join('')}</tbody></table></div></div>`;
     const aviso = ag.outros.length ? `<div class="aviso" style="margin:0 0 8px">Atenção: também consta gado em ${ag.outros.map(e => `pasto <b>${esc(P(e.pasto).nome)}</b> (${esc((Lt(e.lote) || {}).nome || 'lote')}, desde ${fD(e.ent)})`).join(', ')}. Se não for verdade, apague esse pastejo na aba Histórico.</div>` : '';
     return `<div class="card pl">${cab}${aviso}
@@ -3761,9 +3761,14 @@ function renderPlanilha() {
     if (iNovo) iNovo.onchange = ev => {
       const v = fromDate(ev.target.value); if (v == null) return;
       if (v > now()) { toast('A entrada não pode ser no futuro.'); return volta(); }
-      const l = lotesDaRegiao(regDe(p))[0] || ST.lotes.find(x => !aberto(x.id) && regLote(x) === regDe(p)) || ST.lotes.find(x => !aberto(x.id));
-      if (ST.cfg.pausa && ST.cfg.pausa[regDe(p)]) { ST.cfg.pausa = Object.assign({}, ST.cfg.pausa); delete ST.cfg.pausa[regDe(p)]; }
-      if (!l) { toast('Crie o lote desta região em “Configurações”.'); return volta(); }
+      const r = regDe(p);
+      let l = lotesDaRegiao(r)[0] || ST.lotes.find(x => !aberto(x.id) && regLote(x) === r);
+      if (!l) { // região sem lote: cria o lote ali mesmo
+        const c = prompt(`${regNome(r)} ainda não tem lote. Será criado o "Lote ${regNome(r)}".\nQuantas cabeças? (pode deixar em branco)`, '');
+        if (c === null) return volta();
+        l = novoLoteReg(r); const n = Math.round(+String(c).replace(',', '.')); if (n > 0) l.cab = n;
+      }
+      if (ST.cfg.pausa && ST.cfg.pausa[r]) { ST.cfg.pausa = Object.assign({}, ST.cfg.pausa); delete ST.cfg.pausa[r]; }
       confirmarMudanca(l, p.id, v);
     };
   });
