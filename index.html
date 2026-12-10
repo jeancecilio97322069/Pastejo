@@ -820,6 +820,7 @@ input.cor::-webkit-color-swatch{border:none;border-radius:5px}
 .ico{position:relative;display:inline-block;width:var(--t);height:var(--t);border-radius:50%;background:#fff;box-shadow:0 0 0 3px var(--rc),0 2px 6px rgba(0,0,0,.45);padding:calc(var(--t) * .1);animation:pisca 1.3s ease-in-out infinite}
 .ico svg{display:block;width:100%;height:100%}
 .ico.atras{animation-duration:.6s}
+.ico.fixo,.ico.fixo .sel{animation:none!important}
 .ico.capim{background:#FFFDF4}
 .ico .sel{position:absolute;right:-6px;top:-6px;width:calc(var(--t) * .48);height:calc(var(--t) * .48);border-radius:50%;display:grid;place-items:center;
   font:800 calc(var(--t) * .33)/1 "Segoe UI",Roboto,Arial,sans-serif;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
@@ -1008,13 +1009,17 @@ svg.pausa{width:.85em;height:.85em;vertical-align:-.05em;display:inline-block}
 #bNum.on{background:#C0392B!important;border-color:#C0392B;color:#fff}
 .sent{display:inline-flex;align-items:center;gap:4px;font-weight:500;font-size:12.5px;color:var(--mut)}
 .sent button.on{background:var(--mata);color:#fff}
-.plgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;align-items:start}
+.plgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(600px,1fr));gap:12px;align-items:start}
+.pl th{font-size:11.5px;white-space:normal;line-height:1.15}
+.pltipo{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;color:var(--mut)!important;margin-right:auto}
+.pltipo .on{background:var(--mata);color:#fff;border-color:var(--mata)}
+.pl.cont{padding-bottom:10px}
 .pl{margin:0}
 .pltit{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .pltit b{font-size:15px;color:var(--mata)}
 .pltit span{font-size:12.5px;color:var(--mut);display:inline-flex;align-items:center;gap:5px}
 .pltit .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
-.pl input[type=date]{font-size:14px;padding:5px 6px;min-width:130px}
+.pl input[type=date]{font-size:13.5px;padding:4px 5px;min-width:0;width:128px}
 .pl td.prev{white-space:nowrap;font-weight:600;color:var(--mata)}
 .pl tr.aqui td{background:#FBEFEC}
 .pl td.longo{color:var(--alerta);font-weight:700}
@@ -1266,7 +1271,7 @@ details.mais .bmanter{width:100%;margin:2px 0 8px}
   <!-- HISTÓRICO -->
   <section class="tab" id="t-plan">
     <div class="row" style="margin:0 0 10px;align-items:center;justify-content:space-between">
-      <div class="hint" style="margin:0;max-width:720px">Agenda do giro: começa no pasto onde a boiada está e segue a ordem de cada região. As próximas entradas e saídas são calculadas pelos dias de pastejo (às 07:00). A <b>recuperação</b> é o tempo que o pasto fica vazio até a boiada voltar, ou seja, o tempo que ela passa nos outros pastos. Em vermelho, quando fica abaixo dos dias de recuperação. O passado fica na aba Histórico. <b>Dias Anterior</b> = quantos dias o gado ficou no pasto no ciclo anterior.</div>
+      <div class="hint" style="margin:0;max-width:720px">Agenda do giro: começa no pasto onde a boiada está e segue a ordem de cada região. As próximas entradas e saídas são calculadas pelos dias de pastejo (às 07:00). A <b>recuperação</b> é o tempo que o pasto fica vazio até a boiada voltar, ou seja, o tempo que ela passa nos outros pastos. O passado fica na aba Histórico. <b>Dias Anterior</b> = quantos dias o gado ficou no pasto no ciclo anterior; é o padrão dos Dias Previstos do próximo ciclo.</div>
       <button id="plCsv">Baixar planilha (Excel)</button>
     </div>
     <div id="plBox" class="plgrid"></div>
@@ -2166,7 +2171,14 @@ function toast(m, ms = 3200) { const t = $('toast'); t.textContent = m; t.style.
 // ---------- regras do pastejo ----------
 const P = id => ST.pastos.find(p => p.id === id);
 const Lt = id => ST.lotes.find(l => l.id === id);
-const par = (p, k) => (p && p[k] != null && p[k] !== '' && isFinite(+p[k]) && +p[k] > 0) ? +p[k] : +ST.cfg[k];
+// dias no pasto: o informado no pasto; sem ele, os "Dias Anterior" (quanto o gado ficou ali no ciclo anterior); sem histórico, o padrão da fazenda
+const ANT = { k: null, m: {} };
+function diasAntNum(pid) {
+  const k = VER + ':' + ST.ev.length; if (ANT.k !== k) { ANT.k = k; ANT.m = {};
+    ST.ev.forEach(e => { if (e.sai == null || e.prev) return; const a = ANT.m[e.pasto]; if (!a || e.ent > a.ent) ANT.m[e.pasto] = e; }); }
+  const e = ANT.m[pid]; return e ? Math.max(.25, (e.sai - e.ent) / DAY) : null;
+}
+const par = (p, k) => (p && p[k] != null && p[k] !== '' && isFinite(+p[k]) && +p[k] > 0) ? +p[k] : (k === 'ocup' && p && diasAntNum(p.id)) || +ST.cfg[k];
 const regDe = p => ((p && p.reg) || '').trim();
 const regNome = r => r || 'Sem região';
 const regioes = () => [...new Set(ST.pastos.map(regDe))];
@@ -2374,7 +2386,7 @@ function simular(ate) {
   const evs = ST.ev.map(e => ({ ...e })), porId = {}; evs.forEach(e => { porId[e.id] = e; });
   let it = 0;
   regioes().forEach(r => {
-    const seq = seqReg(r), n = seq.length; if (n < 2) return; // pasto único (ex.: ILHA) não gira
+    const seq = seqReg(r), n = seq.length; if (n < 2 || continuo(r)) return; // pastejo contínuo não gira
     const abertos = seq.map(p => ocupante(p.id)).filter(Boolean);
     abertos.forEach(o0 => {
       let ab = porId[o0.id]; if (!ab) return;
@@ -2433,14 +2445,14 @@ function alertas(t = now()) {
   for (const l of ST.lotes) {
     const o = aberto(l.id); if (!o) continue;
     const p = P(o.pasto); if (!p) continue;
-    if (!visivel(p)) continue;
+    if (!visivel(p) || continuo(regDe(p))) continue;
     const prazo = prazoEv(o, p), s = sugestao(l), dest = s && s.p ? s.p.nome : 'nenhum pasto pronto', rg = regDe(p) ? ' · ' + regDe(p) : '';
     const J = janela(prazo);
     if (t >= J.lim) out.push({ nv: 'alto', key: 'mud:' + o.id, tit: `${l.nome}${rg}: hora de mudar de pasto`, txt: `Prazo no ${p.nome} venceu há ${fDur(t - prazo)}. Sugestão: ${dest}.` });
     else if (t >= J.aval) out.push({ nv: 'medio', key: 'mud24:' + o.id, tit: `${l.nome}${rg}: mudança em ${fDur(prazo - t)}`, txt: `Sai do ${p.nome} em ${fDT(prazo)}. Sugestão: ${dest}.` });
   }
   for (const p of ST.pastos) {
-    if (!visivel(p)) continue;
+    if (!visivel(p) || continuo(regDe(p))) continue;
     const s = situacao(p, ST.ev, t), rg = regDe(p) ? ' (' + regDe(p) + ')' : '';
     if (s.st === 'pronto' && s.desde && t - s.desde < 2 * DAY) out.push({ nv: 'ok', key: 'rec:' + s.last.id, tit: `${p.nome}${rg} recuperado`, txt: `Capim pronto desde ${fDT(s.desde)} (${par(p, 'desc')} dias de recuperação).` });
     if (s.st === 'descanso') out.push({ nv: 'info', key: 'desc:' + s.last.id, tit: `${p.nome}${rg} em recuperação`, txt: `${Math.round(s.pct * 100)}% · faltam ${fDur(s.fim - t)} (pronto em ${fDT(s.fim)}).` });
@@ -2637,7 +2649,7 @@ function renderAvisos() {
   const t = now(), box = $('pnAvisos');
   if (!ST.pastos.length) { box.innerHTML = ''; return; }
   // 1) sequência de manejo: cada lote no rodízio, por ordem de prazo
-  const seq = ST.lotes.map(l => ({ l, o: aberto(l.id) })).filter(x => x.o && P(x.o.pasto) && visivel(P(x.o.pasto)))
+  const seq = ST.lotes.map(l => ({ l, o: aberto(l.id) })).filter(x => x.o && P(x.o.pasto) && visivel(P(x.o.pasto)) && !continuo(regDe(P(x.o.pasto))))
     .map(x => { const p = P(x.o.pasto), prazo = prazoEv(x.o, p), sg = sugestao(x.l); return { ...x, p, prazo, normal: prazoDe(x.o.ent, p), s: sg, tp: dataPassagem(x.o) }; })
     .sort((a, b) => a.tp - b.tp);
   const nVenc = seq.filter(x => t >= janela(x.tp).lim).length;
@@ -2657,7 +2669,7 @@ function renderAvisos() {
       <div class="mudar${atras ? ' venc' : nv ? ' aval' : ad ? ' mant' : ''}">${ad && !atras ? PAUSA + ' ' : ''}${grande}</div>${peq ? `<div class="t">${peq}</div>` : ''}
       <div class="barra"><i style="width:${pct * 100}%;background:${atras ? 'var(--alerta)' : x.l.cor}"></i></div>
       ${formLote(x.l, x.o, x.s)}</div></div>`;
-  }).join('') + ST.lotes.filter(l => !aberto(l.id) && (filtro() === '*' || (regLote(l) && regOk(regLote(l))))).map(l => {
+  }).join('') + ST.lotes.filter(l => !aberto(l.id) && !(regLote(l) && continuo(regLote(l))) && (filtro() === '*' || (regLote(l) && regOk(regLote(l))))).map(l => {
     const cand = ST.pastos.filter(p => (!regLote(l) || regDe(p) === regLote(l)) && visivel(p));
     const prim = cand.find(p => !ocupante(p.id) && situacao(p).st === 'pronto') || cand.find(p => !ocupante(p.id));
     return `<div class="avitem lote" data-l="${l.id}"><span class="dot" style="background:${l.cor}"></span><div class="tx">
@@ -2667,7 +2679,7 @@ function renderAvisos() {
   box.innerHTML = `
     <div class="avcard seq">
     ${calendarioHtml()}
-    ${(() => { const ps = regioes().filter(r => regOk(r) && pausaDe(r)); return ps.length ? `<div class="pausadas">${ps.map(r => `<div class="pausada"><span>⏸ <b>${esc(regNome(r))}</b> · rotação pausada desde ${fDT(pausaDe(r))} · pastos em recuperação</span><button class="peq pri" data-retomar="${esc(r)}">Retomar rotação</button></div>`).join('')}</div>` : ''; })()}
+    ${(() => { const ps = regioes().filter(r => regOk(r) && pausaDe(r) && !continuo(r)); return ps.length ? `<div class="pausadas">${ps.map(r => `<div class="pausada"><span>⏸ <b>${esc(regNome(r))}</b> · rotação pausada desde ${fDT(pausaDe(r))} · pastos em recuperação</span><button class="peq pri" data-retomar="${esc(r)}">Retomar rotação</button></div>`).join('')}</div>` : ''; })()}
     <div class="seqlotes">${itSeq || '<div class="avvazio">Nenhum lote no rodízio. Coloque um lote num pasto na aba Mapa.</div>'}</div></div>`;
   ligarCalendario(box);
   box.querySelectorAll('[data-retomar]').forEach(b => b.onclick = () => retomarRegiao(b.dataset.retomar));
@@ -2688,7 +2700,7 @@ function calendarioHtml() {
   // mudanças: as já feitas (entradas reais) e as previstas (simulação supondo tudo no prazo)
   const porDia = {};
   const add = (e, prev) => {
-    const p = P(e.pasto), l = Lt(e.lote); if (!p || !l || !visivel(p)) return;
+    const p = P(e.pasto), l = Lt(e.lote); if (!p || !l || !visivel(p) || continuo(regDe(p))) return;
     if (e.ent < ini.getTime() || e.ent >= fim.getTime()) return;
     (porDia[diaKey(e.ent)] = porDia[diaKey(e.ent)] || []).push({ p, l, prev, t: e.ent });
   };
@@ -2701,7 +2713,7 @@ function calendarioHtml() {
     const dt = new Date(ini.getFullYear(), ini.getMonth(), d), k = diaKey(dt.getTime());
     const its = (porDia[k] || []).sort((a, b) => a.t - b.t);
     const ehHoje = k === hojeK, passado = dt.getTime() + DAY <= t0;
-    const chips = its.map(x => `<div class="cmud${x.prev ? ' prev' : ' feito'}" title="${esc(regNome(regDe(x.p)))} - pasto ${esc(x.p.nome)} · ${esc(x.l.nome)}${x.prev ? ' (previsto)' : ' (já feita)'}${x.prev ? ' (previsto)' : ''}"><i style="background:${x.l.cor}"></i><span><strong>${x.prev ? '' : '✓ '}${esc(regNome(regDe(x.p)))}</strong></span></div>`).join('');
+    const chips = its.map(x => `<div class="cmud${x.prev ? ' prev' : ' feito'}" title="${esc(regNome(regDe(x.p)))} - pasto ${esc(x.p.nome)} · ${esc(x.l.nome)}${x.prev ? ' (previsto)' : ' (já feita)'}${x.prev ? ' (previsto)' : ''}"><span><strong>${x.prev ? '' : '✓ '}${esc(regNome(regDe(x.p)))}</strong></span></div>`).join('');
     cel.push(`<div class="cdia${ehHoje ? ' hoje' : ''}${passado ? ' pass' : ''}${its.some(x => x.prev) ? ' mud' : ''}"><div class="cnum">${ehHoje ? '<b class="bola"></b>' : ''}${d}</div>${chips}</div>`);
   }
   while (cel.length % 7) cel.push('<div class="cdia vazio"></div>');
@@ -2969,7 +2981,7 @@ function renderConfig() {
     <td><input type="text" data-f="nome" value="${esc(p.nome)}">${p.geo ? '' : `<div class="semgeo">sem desenho no mapa<select data-geo aria-label="Usar o desenho de outro pasto"><option value="">usar o desenho de…</option>${optGeo(p)}</select></div>`}</td>
     <td><input type="text" data-f="reg" value="${esc(regDe(p))}" list="dlReg" placeholder="Região" style="min-width:100px"></td>
     <td class="n"><input type="number" data-f="ha" value="${p.ha != null ? (+p.ha).toFixed(4) : ''}" step="0.0001" min="0" style="width:96px"></td>
-    <td><input type="number" data-f="ocup" value="${p.ocup ?? ''}" placeholder="${ST.cfg.ocup}" min="0.25" step="0.25"></td>
+    <td><input type="number" data-f="ocup" value="${p.ocup ?? ''}" placeholder="${fNum(par(p, 'ocup'))}" min="0.25" step="0.25" title="Vazio = Dias Anterior"></td>
     <td><input type="number" data-f="desc" value="${p.desc ?? ''}" placeholder="${ST.cfg.desc}" min="1" step="1"></td>
     <td class="gado">${(() => {
       const oc = ocupante(p.id);
@@ -3382,7 +3394,7 @@ function renderMapa() {
     if (s.st === 'ocupado') {
       cor = '#C0392B'; fo = .55; const atras = t >= janela(s.prazo).lim, mant = !!(s.ev && s.ev.adiado);
       if (atras) linha = '#ff5040'; else if (mant) linha = '#7FB2F0';
-      ic = icone('boi', corNut(regDe(p)) || (l ? l.cor : '#B4532E'), atras, 24, mant && !atras);
+      ic = icone('boi', corNut(regDe(p)) || (l ? l.cor : '#B4532E'), false, 24, false).replace('class="ico', 'class="ico fixo');
       txt = `<span class="s" style="font-weight:600">${esc(l ? l.nome : '')}${l && l.cab ? ' · ' + l.cab + ' cab.' : ''}</span><span class="s">${atras ? 'prazo vencido há ' + fDur(t - s.prazo) : (mant ? 'mantido até ' : 'sai ') + fDia(s.prazo)}</span>`;
       mb = `<div class="mb"><i style="width:${Math.min(100, s.pct * 100)}%;background:${atras ? '#ff5040' : '#fff'}"></i></div>`;
     } else if (s.st === 'descanso') {
@@ -3398,7 +3410,7 @@ function renderMapa() {
     bounds.push(...p.geo[0]);
     const ctr = poly.getBounds().getCenter();
     const lp = p.geo[0].length > 2 ? centroInterno(p.geo) : [ctr.lat, ctr.lng];
-    L.marker(lp, { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="mlbl">${s.st === 'ocupado' ? ic : ''}<span class="mn">${esc(p.nome)}${s.st === 'ocupado' && s.ev && s.ev.adiado && t < s.prazo ? ' · até ' + fD(s.prazo) : ''}${s.st === 'descanso' ? ' · ' + Math.round(s.pct * 100) + '%' : ''}</span></div>` }) }).addTo(gP);
+    L.marker(lp, { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="mlbl">${s.st === 'ocupado' ? ic : ''}<span class="mn">${esc(p.nome)}</span></div>` }) }).addTo(gP);
   });
   if (numerando) poly0();
   const sem = ST.pastos.filter(p => !p.geo && visivel(p)).length;
@@ -3640,8 +3652,9 @@ function zooCalc(r) {
   const dias = z.dtEnt ? Math.max(0, Math.floor((now() - z.dtEnt) / DAY)) : 0;
   const peso = z.peso > 0 ? +z.peso + (+z.gmd || 0) * dias : null;
   const lb = cab > 0 && peso && area > 0 ? cab * peso / 450 / area : null;
-  const kg = z.nut === 'Ração' ? (+z.kg || 0) : 0, cons = (+z.cons || 0) / 100;
-  const ll = lb != null && cons > 0 ? ((peso * cons - kg) / (peso * cons)) * lb : null;
+  const kg = z.nut === 'Ração' ? (+z.kg || 0) : 0, ms = z.ms != null && z.ms !== '' ? (+z.ms || 0) / 100 : 1, cons = (+z.cons || 0) / 100;
+  // ((peso atual × consumo %PV) − (kg/cabeça × %MS)) / (peso atual × consumo %PV) × lotação bruta
+  const ll = lb != null && cons > 0 ? ((peso * cons - kg * ms) / (peso * cons)) * lb : null;
   return { z, l, cab, area, dias, peso, lb, ll };
 }
 function zooSet(r, k, v) {
@@ -3662,7 +3675,7 @@ function renderZoo() {
       ${ln('Fase produtiva', sel('fase', z.fase, ['Recria', 'Engorda']))}
       ${ln('Consumo em % PV', num('cons', z.cons, 'step="0.1"'), '%')}
       ${ln('Nutrição', sel('nut', z.nut, ['MUB', 'Ração']))}
-      ${z.nut === 'Ração' ? ln('Kg/cabeça', num('kg', z.kg, 'step="0.1"'), 'kg') : ''}
+      ${z.nut === 'Ração' ? ln('Kg/cabeça', num('kg', z.kg, 'step="0.1"'), 'kg') + ln('% MS', num('ms', z.ms, 'step="0.1" max="100"'), '%') : ''}
       ${ln('GMD estimado', num('gmd', z.gmd, 'step="0.01"'), 'kg/dia')}
       <tr class="sep"><td colspan="2"></td></tr>
       ${ln('Data de entrada', `<input type="date" data-z="dtEnt" value="${z.dtEnt ? toDate(z.dtEnt) : ''}">`)}
@@ -3685,6 +3698,8 @@ function renderZoo() {
   });
 }
 // cor do boi no mapa pela nutrição: MUB azul, Ração amarelo
+// tipo de pastejo por região: contínuo não gira, não entra na Agenda nem no calendário
+const continuo = r => { const t = (ST.cfg.tipo || {})[r]; return t ? t === 'continuo' : seqReg(r).length < 2; };
 const corNut = r => { const n = zooDe(r).nut; return n === 'MUB' ? '#1F6FD1' : n === 'Ração' ? '#E5B000' : null; };
 function diasAnterior(p, occ) {
   const e = ST.ev.filter(x => x.pasto === p.id && x.sai != null && x !== occ && !x.prev).sort((a, b) => b.ent - a.ent)[0];
@@ -3699,15 +3714,17 @@ function renderPlanilha() {
     const asc = regOrdenada(r), desc = regDecrescente(r), nq = q.length;
     const sentido = nq > 1 ? `<span class="plsent">Sentido <button class="peq${asc ? ' on' : ''}" data-sent="asc" data-reg="${esc(r)}">${esc(q.slice().sort(cmpNome)[0].nome)} → ${esc(q.slice().sort(cmpNome)[nq - 1].nome)}</button><button class="peq${desc ? ' on' : ''}" data-sent="desc" data-reg="${esc(r)}">${esc(q.slice().sort(cmpNome)[nq - 1].nome)} → ${esc(q.slice().sort(cmpNome)[0].nome)}</button></span>` : '';
     const ed = `<details class="pled" data-ed="${esc(r)}"${plEdAbertos.has(r) ? ' open' : ''}><summary>Editar pastos de ${esc(regNome(r))}</summary>
-      <div class="tw"><table><thead><tr><th>Ordem</th><th>Pasto</th><th>Área (ha)</th><th>Dias no pasto</th><th>Dias de recuperação</th></tr></thead><tbody>
+      <div class="tw"><table><thead><tr><th>Ordem</th><th>Pasto</th><th>Área (ha)</th><th>Dias no pasto</th></tr></thead><tbody>
       ${q.map((p, i) => `<tr data-pe="${p.id}"><td class="ord"><button data-mv="-1" ${i ? '' : 'disabled'} aria-label="Subir">▲</button><button data-mv="1" ${i < nq - 1 ? '' : 'disabled'} aria-label="Descer">▼</button> ${i + 1}º</td>
         <td><input data-pf="nome" value="${esc(p.nome)}" aria-label="Nome do pasto"></td>
         <td><input data-pf="ha" type="number" step="0.01" min="0" value="${p.ha ?? ''}" aria-label="Área"></td>
-        <td><input data-pf="ocup" type="number" step="0.25" min="0.25" value="${p.ocup ?? ''}" placeholder="${ST.cfg.ocup}" aria-label="Dias no pasto"></td>
-        <td><input data-pf="desc" type="number" step="1" min="1" value="${p.desc ?? ''}" placeholder="${ST.cfg.desc}" aria-label="Dias de recuperação"></td></tr>`).join('')}
-      </tbody></table></div><div class="hint">Vazio = usa o padrão da fazenda (${ST.cfg.ocup} dias no pasto, ${ST.cfg.desc} de recuperação).</div></details>`;
+        <td><input data-pf="ocup" type="number" step="0.25" min="0.25" value="${p.ocup ?? ''}" placeholder="${fNum(par(p, 'ocup'))}" aria-label="Dias no pasto"></td></tr>`).join('')}
+      </tbody></table></div><div class="hint">Vazio = usa os <b>Dias Anterior</b> (quanto o gado ficou no pasto no ciclo anterior). Sem histórico, ${ST.cfg.ocup} dias.</div></details>`;
     const pz = pausaDe(r), bPausa = ag.occ ? `<button class="peq" data-pausar="${esc(r)}">⏸ Pausar rotação</button>` : pz ? `<button class="peq pri" data-retomar="${esc(r)}">Retomar rotação</button>` : '';
-    const cab = `<div class="pltit"><b>${esc(regNome(r))}</b>${bPausa}<span>${l ? `<span class="dot" style="background:${l.cor}"></span>${esc(l.nome)}${l.cab ? ' · ' + l.cab + ' cab.' : ''}` : 'sem lote'} · gira ${esc(giro)}</span>${sentido}</div>${ed}`;
+    const cont = continuo(r), tipoSel = `<span class="pltipo">Pastejo <button class="peq${cont ? '' : ' on'}" data-tipo="rot" data-reg="${esc(r)}">Rotacionado</button><button class="peq${cont ? ' on' : ''}" data-tipo="continuo" data-reg="${esc(r)}">Contínuo</button></span>`;
+    if (cont) { const oc = q.map(p => ocupante(p.id)).find(Boolean), lc = oc ? Lt(oc.lote) : l;
+      return `<div class="card pl cont"><div class="pltit"><b>${esc(regNome(r))}</b>${tipoSel}</div><div class="hint" style="margin:0">${lc ? `<span class="dot" style="background:${lc.cor}"></span> ${esc(lc.nome)}${lc.cab ? ' · ' + lc.cab + ' cab.' : ''}` : 'sem lote'}${oc ? ` · no pasto desde ${fD(oc.ent)}` : ' · sem gado'} — pastejo contínuo, sem controle de datas (não aparece na Agenda).</div></div>`; }
+    const cab = `<div class="pltit"><b>${esc(regNome(r))}</b>${tipoSel}${bPausa}<span>${l ? `<span class="dot" style="background:${l.cor}"></span>${esc(l.nome)}${l.cab ? ' · ' + l.cab + ' cab.' : ''}` : 'sem lote'} · gira ${esc(giro)}</span>${sentido}</div>${ed}`;
     if (!ag.occ) return `<div class="card pl">${cab}<div class="hint" style="margin:0 0 6px">${pz ? `<b>⏸ Rotação pausada desde ${fDT(pz)}</b> — os pastos estão em recuperação. ` : ''}Sem gado nesta região. Informe em qual pasto a boiada entrou e quando (se a região não tiver lote, ele é criado na hora):</div>
       <div class="tw"><table><tbody>${q.map(p => `<tr data-p="${p.id}"><td><b>${esc(p.nome)}</b></td><td><input type="date" data-c="novo" aria-label="Entrada no ${esc(p.nome)}"></td></tr>`).join('')}</tbody></table></div></div>`;
     const aviso = ag.outros.length ? `<div class="aviso" style="margin:0 0 8px">Atenção: também consta gado em ${ag.outros.map(e => `pasto <b>${esc(P(e.pasto).nome)}</b> (${esc((Lt(e.lote) || {}).nome || 'lote')}, desde ${fD(e.ent)})`).join(', ')}. Se não for verdade, apague esse pastejo na aba Histórico.</div>` : '';
@@ -3725,6 +3742,11 @@ function renderPlanilha() {
           <td><b>${Math.round(L.recup)} dias</b></td></tr>`;
       }).join('')}</tbody></table></div></div>`;
   }).join('');
+  box.querySelectorAll('[data-tipo]').forEach(b => b.onclick = () => {
+    const r = b.dataset.reg, v = b.dataset.tipo; if ((v === 'continuo') === continuo(r)) return;
+    ST.cfg.tipo = Object.assign({}, ST.cfg.tipo || {}, { [r]: v });
+    mudou(`${regNome(r)}: pastejo ${v === 'continuo' ? 'contínuo' : 'rotacionado'}`);
+  });
   box.querySelectorAll('[data-pausar]').forEach(b => b.onclick = () => pausarRegiao(b.dataset.pausar));
   box.querySelectorAll('[data-retomar]').forEach(b => b.onclick = () => retomarRegiao(b.dataset.retomar));
   box.querySelectorAll('[data-sent]').forEach(b => b.onclick = () => { ordenarRegiao(b.dataset.reg, b.dataset.sent === 'desc'); mudou(); toast(`${regNome(b.dataset.reg)}: giro ${seqReg(b.dataset.reg).map(p => p.nome).join(' → ')}.`); });
@@ -3845,7 +3867,7 @@ setInterval(() => {
 }, 60000);
 
 // legendas com os ícones
-const legIco = `<span>${icone('boi', '#B4532E', false, 22)} gado no pasto (pisca rápido com prazo vencido)</span><span>${icone('recuperando', '#C98B3A', false, 22)} capim em recuperação</span><span>${icone('pronto', '#5CC46A', false, 22)} capim recuperado</span>`;
+const legIco = `<span>${icone('boi', '#B4532E', false, 22)} gado no pasto (azul = MUB, amarelo = Ração)</span><span>${icone('recuperando', '#C98B3A', false, 22)} capim em recuperação</span><span>${icone('pronto', '#5CC46A', false, 22)} capim recuperado</span>`;
 $('legMant').innerHTML = `${icone('boi', '#2F6DB5', false, 22, true)} gado mantido após avaliação (nova data)`;
 document.querySelectorAll('.leg').forEach((el, i) => { if (i < 2) el.insertAdjacentHTML('afterbegin', legIco); });
 
@@ -3949,7 +3971,7 @@ function renomearRegiao(de, para) {
   if (!para || de === para) return;
   ST.pastos.forEach(x => { if (regDe(x) === de) x.reg = para; });
   ST.lotes.forEach(l => { if ((l.reg || '').trim() === de) l.reg = para; });
-  ['zoo', 'pausa'].forEach(k => { const o = ST.cfg[k]; if (o && o[de] != null && o[para] == null) { ST.cfg[k] = Object.assign({}, o); ST.cfg[k][para] = o[de]; delete ST.cfg[k][de]; } });
+  ['zoo', 'pausa', 'tipo'].forEach(k => { const o = ST.cfg[k]; if (o && o[de] != null && o[para] == null) { ST.cfg[k] = Object.assign({}, o); ST.cfg[k][para] = o[de]; delete ST.cfg[k][de]; } });
   if (ST.cfg.filtro === de) ST.cfg.filtro = para;
   agrupar();
 }
@@ -4052,7 +4074,7 @@ function ser(col, o, i) {
   if (col === 'lotes') return { nome: o.nome || '', cab: o.cab ?? null, cor: o.cor || '#B4532E', reg: o.reg || '' };
   return { lote: o.lote, pasto: o.pasto, ent: o.ent, sai: o.sai ?? null, est: !!o.est, adiado: o.adiado ?? null };
 }
-const cfgNuvem = () => ({ ocup: +ST.cfg.ocup, desc: +ST.cfg.desc, hora: +ST.cfg.hora, folga: +ST.cfg.folga, mig: +ST.cfg.mig || 0, tel: ST.cfg.tel || '', faz: ST.cfg.faz || '', abas: ST.cfg.abas || {}, pausa: ST.cfg.pausa || {}, zoo: ST.cfg.zoo || {}, macros: JSON.stringify(ST.cfg.macros || []) });
+const cfgNuvem = () => ({ ocup: +ST.cfg.ocup, desc: +ST.cfg.desc, hora: +ST.cfg.hora, folga: +ST.cfg.folga, mig: +ST.cfg.mig || 0, tel: ST.cfg.tel || '', faz: ST.cfg.faz || '', abas: ST.cfg.abas || {}, pausa: ST.cfg.pausa || {}, zoo: ST.cfg.zoo || {}, tipo: ST.cfg.tipo || {}, macros: JSON.stringify(ST.cfg.macros || []) });
 const arrDe = col => col === 'pastos' ? ST.pastos : col === 'lotes' ? ST.lotes : ST.ev;
 
 // envia para a nuvem só o que mudou desde o último estado conhecido
