@@ -1014,6 +1014,9 @@ svg.pausa{width:.85em;height:.85em;vertical-align:-.05em;display:inline-block}
 .pltipo{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;color:var(--mut)!important;margin-right:auto}
 .pltipo .on{background:var(--mata);color:#fff;border-color:var(--mata)}
 .pl.cont{padding-bottom:10px}
+.contlin{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;margin:4px 0}
+.contlin input[type=date]{width:140px}
+.contdias{color:var(--mata);font-size:15px}
 .pl{margin:0}
 .pltit{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .pltit b{font-size:15px;color:var(--mata)}
@@ -1226,6 +1229,9 @@ details.mais .bmanter{width:100%;margin:2px 0 8px}
       <label class="drop" id="dropM" style="margin-top:8px"><b>Importar regiões</b> (polígonos gerais, ex.: Califórnia e Jamaica — SHP com .dbf/.prj, ZIP, KML ou KMZ, campo <b>REGIAO</b>)<br><span class="hint">O filtro “Região” do topo passa a mostrar só os pastos e lotes que ficam dentro da região escolhida. Importar de novo uma região com o mesmo nome substitui o desenho dela.</span>
         <input type="file" id="fM" multiple accept=".kml,.kmz,.zip,.shp,.dbf,.prj,.shx,.cpg" hidden></label>
       <div id="mList" class="hint" style="margin:6px 0 0"></div>
+      <label class="drop" id="dropPe" style="margin-top:8px"><b>Importar perímetros dos pastos</b> (contorno externo, sem as cercas internas — SHP com .dbf/.prj, ZIP, KML ou KMZ)<br><span class="hint">Quando um pasto for marcado como <b>Contínuo</b> no Manejo, o mapa mostra o perímetro inteiro no lugar dos piquetes. Importar de novo substitui os perímetros.</span>
+        <input type="file" id="fPe" multiple accept=".kml,.kmz,.zip,.shp,.dbf,.prj,.shx,.cpg" hidden></label>
+      <div id="peList" class="hint" style="margin:6px 0 0"></div>
       <div class="tw" style="margin-top:10px"><table>
         <thead><tr><th></th><th>#</th><th>Pasto</th><th>Região</th><th style="text-align:right">Área (ha)</th><th>Dias no pasto</th><th>Dias recuperação</th><th>Gado desde</th><th></th></tr></thead>
         <tbody id="tbP"></tbody></table></div>
@@ -2179,7 +2185,8 @@ function diasAntNum(pid) {
   const e = ANT.m[pid]; return e ? Math.max(.25, (e.sai - e.ent) / DAY) : null;
 }
 const par = (p, k) => (p && p[k] != null && p[k] !== '' && isFinite(+p[k]) && +p[k] > 0) ? +p[k] : (k === 'ocup' && p && diasAntNum(p.id)) || +ST.cfg[k];
-const regDe = p => ((p && p.reg) || '').trim();
+const normReg = x => String(x || '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+const regDe = p => normReg(p && p.reg);
 const regNome = r => r || 'Sem região';
 const regioes = () => [...new Set(ST.pastos.map(regDe))];
 const seqReg = r => ST.pastos.filter(p => regDe(p) === r);
@@ -2204,6 +2211,45 @@ function calcMacros() {
   });
   Object.entries(conta).forEach(([r, c]) => { MACRO.r[r] = Object.entries(c).sort((a, b) => b[1] - a[1])[0][0]; });
   return MACRO;
+}
+// perímetros externos dos pastos (sem as cercas internas): usados quando o pastejo é contínuo
+const perims = () => { let m = ST.cfg.perims; if (typeof m === 'string') { try { m = JSON.parse(m); } catch (e) { m = []; } ST.cfg.perims = m; } return Array.isArray(m) ? m : []; };
+const PER = { k: null, r: {}, regs: {} };
+function calcPerims() {
+  const k = VER + ':' + perims().length + ':' + ST.pastos.length; if (PER.k === k) return PER; PER.k = k; PER.r = {}; PER.regs = {};
+  const ps = perims(); if (!ps.length) return PER;
+  const conta = {};
+  ST.pastos.forEach(p => {
+    if (!p.geo || !p.geo[0] || !p.geo[0].length) return;
+    const o = p.geo[0], c = [o.reduce((a, v) => a + v[0], 0) / o.length, o.reduce((a, v) => a + v[1], 0) / o.length];
+    const i = ps.findIndex(pe => noPoligono(c, pe.geo)); if (i < 0) return;
+    const r = regDe(p); conta[r] = conta[r] || {}; conta[r][i] = (conta[r][i] || 0) + 1;
+  });
+  Object.entries(conta).forEach(([r, c]) => { const i = +Object.entries(c).sort((a, b) => b[1] - a[1])[0][0]; PER.r[r] = i; (PER.regs[i] = PER.regs[i] || []).push(r); });
+  return PER;
+}
+const perimDaReg = r => { const i = calcPerims().r[r]; return i == null ? null : i; };
+// regiões que andam juntas no contínuo (o mesmo perímetro abrange mais de um conjunto de piquetes)
+const regsJuntas = r => { const i = perimDaReg(r); return i == null ? [r] : (calcPerims().regs[i] || [r]); };
+// simplifica o desenho importado (tolerância ~2 m) para caber na nuvem
+function simplificar(pts, tol = 2e-5) {
+  if (pts.length < 4) return pts;
+  const d2 = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy; let t = L ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); const x = a[0] + t * dx - p[0], y = a[1] + t * dy - p[1]; return x * x + y * y; };
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1; const st = [[0, pts.length - 1]];
+  while (st.length) { const [i, j] = st.pop(); let m = -1, md = 0; for (let k = i + 1; k < j; k++) { const d = d2(pts[k], pts[i], pts[j]); if (d > md) { md = d; m = k; } } if (md > tol * tol) { keep[m] = 1; st.push([i, m], [m, j]); } }
+  return pts.filter((_, i) => keep[i]);
+}
+async function importarPerims(files) {
+  try {
+    const feats = await lerArquivos(files);
+    if (!feats.length) return toast('Nenhum polígono encontrado no arquivo.');
+    const ps = feats.map(f => { const a = areaHa(f.rings); return { geo: [a.outer].concat(a.holes).map(r => simplificar(r.map(v => [+v[0].toFixed(6), +v[1].toFixed(6)]))), ha: a.ha }; });
+    const n = ps.reduce((a, p) => a + p.geo.reduce((b, r) => b + r.length, 0), 0);
+    if (n > 40000) return toast('Arquivo grande demais para guardar (muitos vértices).', 5000);
+    ST.cfg.perims = ps;
+    mudou(`Perímetros dos pastos importados: ${ps.length}`);
+    toast(`${ps.length} perímetros importados. Em Manejo, marque o pasto como Contínuo para usar o perímetro inteiro.`, 6000);
+  } catch (e) { console.error(e); toast('Erro ao ler o arquivo: ' + e.message, 5000); }
 }
 const macroDaReg = r => calcMacros().r[r] || null;
 const macroDoPasto = p => calcMacros().p[p.id] || macroDaReg(regDe(p));
@@ -2292,7 +2338,7 @@ function completarAnterior(r) {
   return feitos;
 }
 // região do lote: onde ele está agora, ou a região "de casa" dele
-const regLote = l => { const o = ST.ev.find(e => e.lote === l.id && e.sai == null); return o && P(o.pasto) ? regDe(P(o.pasto)) : (l.reg || '').trim(); };
+const regLote = l => { const o = ST.ev.find(e => e.lote === l.id && e.sai == null); return o && P(o.pasto) ? regDe(P(o.pasto)) : normReg(l.reg); };
 const lotesDaRegiao = r => ST.lotes.filter(l => regLote(l) === r);
 // todas as mudanças acontecem no horário fixo (padrão 07:00): o prazo cai nesse horário do dia
 const horaMud = () => { const h = +ST.cfg.hora; return isFinite(h) && h >= 0 && h < 24 ? h : 7; };
@@ -2613,7 +2659,9 @@ function desfazer() {
 }
 
 // ---------- render: painel ----------
+let padronizando = false;
 function render() {
+  if (!padronizando && ST.pastos.length) { padronizando = true; try { if (padronizarNomes()) return; } finally { padronizando = false; } }
   aplicarAbas();
   setTimeout(atualizarClima, 0);
   renderEquipe();
@@ -2626,7 +2674,7 @@ function render() {
   const al = alertas(), nUrg = al.filter(a => a.nv === 'alto').length;
   $('bdg').hidden = !nUrg; $('bdg').textContent = nUrg;
   renderPainel(al);
-  renderConfig(); renderMacrosLista();
+  renderConfig(); renderMacrosLista(); renderPerimsLista();
   renderHist();
   if (abaAtual === 'mapa') renderMapa();
   if (abaAtual === 'linha') renderGantt();
@@ -3274,6 +3322,18 @@ function renderMacrosLista() {
     + (() => { const fora = regioes().filter(r => !macroDaReg(r)); return fora.length ? ` · <span style="color:#B4532E">fora de qualquer região: ${fora.map(r => esc(regNome(r))).join(', ')}</span>` : ''; })() : '';
   b.querySelectorAll('[data-mdel]').forEach(x => x.onclick = () => { if (!confirm(`Remover a região ${x.dataset.mdel}? Os pastos não são apagados.`)) return; ST.cfg.macros = macros().filter(m => m.nome !== x.dataset.mdel); mudou(`Região ${x.dataset.mdel} removida`); });
 }
+$('fPe').onchange = () => { const fl = Array.from($('fPe').files); $('fPe').value = ''; if (fl.length) importarPerims(fl); };
+const dpe = $('dropPe');
+['dragover', 'dragenter'].forEach(ev => dpe.addEventListener(ev, e => { e.preventDefault(); dpe.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => dpe.addEventListener(ev, e => { e.preventDefault(); dpe.classList.remove('over'); }));
+dpe.addEventListener('drop', e => { if (e.dataTransfer.files.length) importarPerims(Array.from(e.dataTransfer.files)); });
+function renderPerimsLista() {
+  const b = $('peList'); if (!b) return; const ps = perims(); if (!ps.length) { b.innerHTML = ''; return; }
+  const C = calcPerims(), usados = Object.keys(C.regs).length;
+  b.innerHTML = `${ps.length} perímetros · ${usados} com pastos cadastrados dentro: ` + Object.entries(C.regs).map(([i, rs]) => `<b>${rs.map(r => esc(regNome(r))).join(' + ')}</b>`).join(', ')
+    + (ps.length > usados ? ` · <span style="color:#B4532E">${ps.length - usados} sem nenhum pasto cadastrado dentro</span>` : '') + ` <button class="peq del" id="peDel">remover perímetros</button>`;
+  $('peDel').onclick = () => { if (!confirm('Remover todos os perímetros? Os pastos não são apagados.')) return; ST.cfg.perims = []; mudou('Perímetros removidos'); };
+}
 $('fM').onchange = () => { const fl = Array.from($('fM').files); $('fM').value = ''; if (fl.length) importarMacros(fl); };
 const dm = $('dropM');
 ['dragover', 'dragenter'].forEach(ev => dm.addEventListener(ev, e => { e.preventDefault(); dm.classList.add('over'); }));
@@ -3386,8 +3446,34 @@ function renderMapa() {
   gP.clearLayers(); for (const k in polys) delete polys[k];
   const t = now(), bounds = [];
 
+  // pastejo contínuo: um desenho só por pasto (perímetro importado, ou os piquetes juntos sem as cercas)
+  const feitosPer = new Set(), feitosReg = new Set();
   ST.pastos.forEach(p => {
-    if (!p.geo || !visivel(p)) return;
+    const r = regDe(p); if (!p.geo || !visivel(p) || !continuo(r) || feitosReg.has(r)) return;
+    const pe = perimDaReg(r), rs = pe != null ? regsJuntas(r) : [r];
+    rs.forEach(x => feitosReg.add(x));
+    if (pe != null && feitosPer.has(pe)) return; if (pe != null) feitosPer.add(pe);
+    const pcs = rs.flatMap(seqReg).filter(x => x.geo), oc = pcs.map(x => ocupante(x.id)).find(Boolean), l = oc ? Lt(oc.lote) : null;
+    const cor = oc ? '#C0392B' : '#2F8F4E', fo = oc ? .55 : .45;
+    const geos = pe != null ? [perims()[pe].geo] : pcs.map(x => x.geo);
+    let ref = null;
+    geos.forEach(g => {
+      const poly = L.polygon(g, { color: pe != null ? '#fff' : cor, weight: pe != null ? 2 : 0, fillColor: cor, fillOpacity: fo }).addTo(gP);
+      poly.on('click', ev => cliquePasto(pcs[0], ev.latlng)); pcs.forEach(x => { polys[x.id] = poly; });
+      bounds.push(...g[0]); if (!ref) ref = g;
+    });
+    if (pe == null && geos.length > 1) { // contorno externo aproximado: só as bordas que não são compartilhadas
+      const k = (a, b) => [a, b].map(v => v[0].toFixed(6) + ',' + v[1].toFixed(6)).sort().join('|'), cnt = {};
+      geos.forEach(g => g[0].forEach((v, i) => { const w = g[0][(i + 1) % g[0].length]; cnt[k(v, w)] = (cnt[k(v, w)] || 0) + 1; }));
+      geos.forEach(g => g[0].forEach((v, i) => { const w = g[0][(i + 1) % g[0].length]; if (cnt[k(v, w)] === 1) L.polyline([v, w], { color: '#fff', weight: 2, interactive: false }).addTo(gP); }));
+    }
+    const big = geos.slice().sort((a, b) => b[0].length - a[0].length)[0];
+    const ic = oc ? icone('boi', corNut(r) || (l ? l.cor : '#B4532E'), false, 24, false).replace('class="ico', 'class="ico fixo') : '';
+    L.marker(centroInterno(big), { interactive: false, keyboard: false, icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="mlbl">${ic}<span class="mn">${esc(rs.map(regNome).join(' + '))}</span></div>` }) }).addTo(gP);
+  });
+
+  ST.pastos.forEach(p => {
+    if (!p.geo || !visivel(p) || continuo(regDe(p))) return;
     const i = posNaReg(p) - 1;
     const s = situacao(p), l = s.lote ? Lt(s.lote) : null;
     let cor, fo = .45, linha = '#fff', txt = '', mb = '', ic = '';
@@ -3440,7 +3526,8 @@ function cliquePasto(p, latlng) {
   const r = regDe(p), c = zooCalc(r), z = c.z;
   const ln = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
   const html = `<div class="ppop pinfo"><table>
-    ${ln('Pasto', `<b>${esc(regNome(r))}</b> <span class="t">· piquete ${esc(p.nome)}</span>`)}
+    ${ln('Pasto', `<b>${esc(regNome(r))}</b>${continuo(r) ? '' : ` <span class="t">· piquete ${esc(p.nome)}</span>`}`)}
+    ${continuo(r) ? (() => { const o = regsJuntas(r).flatMap(seqReg).map(x => ocupante(x.id)).find(Boolean); return ln('Pastejo', o ? `contínuo · gado há <b>${Math.floor((now() - o.ent) / DAY)} dias</b> (desde ${fD(o.ent)})` : 'contínuo · sem gado'); })() : ''}
     ${ln('Quantidade de cabeças', c.cab ?? '—')}
     ${ln('Fase produtiva', esc(z.fase || '—'))}
     ${ln('Nutrição', z.nut ? `<span class="nutdot" style="background:${corNut(r)}"></span>${esc(z.nut)}${z.nut === 'Ração' && z.kg ? ' · ' + fNum(z.kg) + ' kg/cab.' : ''}` : '—')}
@@ -3460,7 +3547,7 @@ function cliquePasto(p, latlng) {
   setTimeout(() => { const el = pop.getElement(), sv = el && el.querySelector('#ppS');
     if (sv) sv.onclick = () => {
       const q = ST.pastos.find(x => x.id === p.id); if (!q) { map.closePopup(); return toast('Esse pasto não está mais na lista.'); }
-      const nome = el.querySelector('#ppN').value.trim(), nr = el.querySelector('#ppR').value.trim(), todos = el.querySelector('#ppRall').checked, pos = +el.querySelector('#ppO').value;
+      const nome = el.querySelector('#ppN').value.trim(), nr = normReg(el.querySelector('#ppR').value), todos = el.querySelector('#ppRall').checked, pos = +el.querySelector('#ppO').value;
       if (!nome) return toast('Informe o nome do pasto.');
       const rAnt = regDe(q), dup = ST.pastos.find(x => x !== q && x.nome.trim().toLowerCase() === nome.toLowerCase() && regDe(x).toLowerCase() === ((nr && nr !== rAnt && !todos) ? nr : (todos && nr ? nr : rAnt)).toLowerCase());
       if (dup && !confirm(`Já existe um pasto ${nome} em ${regNome(regDe(dup))}. Salvar assim mesmo?`)) return;
@@ -3648,7 +3735,8 @@ const zooDe = r => (ST.cfg.zoo || {})[r] || {};
 const loteReg = r => lotesDaRegiao(r)[0] || ST.lotes.find(l => regLote(l) === r) || null;
 function zooCalc(r) {
   const z = zooDe(r), l = loteReg(r), cab = l && l.cab != null ? +l.cab : (z.cab != null ? +z.cab : null);
-  const area = seqReg(r).reduce((a, p) => a + (+p.ha || 0), 0);
+  const pe = continuo(r) ? perimDaReg(r) : null;
+  const area = pe != null ? (perims()[pe].ha || 0) / regsJuntas(r).length : seqReg(r).reduce((a, p) => a + (+p.ha || 0), 0);
   const dias = z.dtEnt ? Math.max(0, Math.floor((now() - z.dtEnt) / DAY)) : 0;
   const peso = z.peso > 0 ? +z.peso + (+z.gmd || 0) * dias : null;
   const lb = cab > 0 && peso && area > 0 ? cab * peso / 450 / area : null;
@@ -3722,8 +3810,12 @@ function renderPlanilha() {
       </tbody></table></div><div class="hint">Vazio = usa os <b>Dias Anterior</b> (quanto o gado ficou no pasto no ciclo anterior). Sem histórico, ${ST.cfg.ocup} dias.</div></details>`;
     const pz = pausaDe(r), bPausa = ag.occ ? `<button class="peq" data-pausar="${esc(r)}">⏸ Pausar rotação</button>` : pz ? `<button class="peq pri" data-retomar="${esc(r)}">Retomar rotação</button>` : '';
     const cont = continuo(r), tipoSel = `<span class="pltipo">Pastejo <button class="peq${cont ? '' : ' on'}" data-tipo="rot" data-reg="${esc(r)}">Rotacionado</button><button class="peq${cont ? ' on' : ''}" data-tipo="continuo" data-reg="${esc(r)}">Contínuo</button></span>`;
-    if (cont) { const oc = q.map(p => ocupante(p.id)).find(Boolean), lc = oc ? Lt(oc.lote) : l;
-      return `<div class="card pl cont"><div class="pltit"><b>${esc(regNome(r))}</b>${tipoSel}</div><div class="hint" style="margin:0">${lc ? `<span class="dot" style="background:${lc.cor}"></span> ${esc(lc.nome)}${lc.cab ? ' · ' + lc.cab + ' cab.' : ''}` : 'sem lote'}${oc ? ` · no pasto desde ${fD(oc.ent)}` : ' · sem gado'} — pastejo contínuo, sem controle de datas (não aparece na Agenda).</div></div>`; }
+    if (cont) { const oc = q.map(p => ocupante(p.id)).find(Boolean), lc = oc ? Lt(oc.lote) : l, pe = perimDaReg(r), ha = pe != null ? perims()[pe].ha : q.reduce((a, p) => a + (+p.ha || 0), 0);
+      const dias = oc ? Math.floor((now() - oc.ent) / DAY) : null;
+      return `<div class="card pl cont" data-cont="${esc(r)}"><div class="pltit"><b>${esc(regNome(r))}</b>${tipoSel}<span>${lc ? `<span class="dot" style="background:${lc.cor}"></span>${esc(lc.nome)}${lc.cab ? ' · ' + lc.cab + ' cab.' : ''}` : 'sem lote'}${ha ? ' · ' + fNum(ha, 2) + ' ha' : ''}</span></div>
+        <div class="contlin">${oc ? `Gado no pasto desde <input type="date" data-cent value="${toDate(oc.ent)}" max="${toDate(now())}"> <b class="contdias">há ${dias} dia${dias === 1 ? '' : 's'}</b> <button class="peq" data-csai>Retirar o gado</button>`
+          : `Sem gado. Gado entrou em <input type="date" data-cent max="${toDate(now())}"> <span class="t">(pode ser data passada)</span>`}</div>
+        <div class="hint" style="margin:4px 0 0">Pastejo contínuo: ${pe != null ? 'o mapa mostra o perímetro inteiro, sem as cercas internas' : 'sem perímetro importado — o mapa junta os piquetes sem as cercas'}. Não aparece na Agenda.</div></div>`; }
     const cab = `<div class="pltit"><b>${esc(regNome(r))}</b>${tipoSel}${bPausa}<span>${l ? `<span class="dot" style="background:${l.cor}"></span>${esc(l.nome)}${l.cab ? ' · ' + l.cab + ' cab.' : ''}` : 'sem lote'} · gira ${esc(giro)}</span>${sentido}</div>${ed}`;
     if (!ag.occ) return `<div class="card pl">${cab}<div class="hint" style="margin:0 0 6px">${pz ? `<b>⏸ Rotação pausada desde ${fDT(pz)}</b> — os pastos estão em recuperação. ` : ''}Sem gado nesta região. Informe em qual pasto a boiada entrou e quando (se a região não tiver lote, ele é criado na hora):</div>
       <div class="tw"><table><tbody>${q.map(p => `<tr data-p="${p.id}"><td><b>${esc(p.nome)}</b></td><td><input type="date" data-c="novo" aria-label="Entrada no ${esc(p.nome)}"></td></tr>`).join('')}</tbody></table></div></div>`;
@@ -3744,8 +3836,31 @@ function renderPlanilha() {
   }).join('');
   box.querySelectorAll('[data-tipo]').forEach(b => b.onclick = () => {
     const r = b.dataset.reg, v = b.dataset.tipo; if ((v === 'continuo') === continuo(r)) return;
-    ST.cfg.tipo = Object.assign({}, ST.cfg.tipo || {}, { [r]: v });
-    mudou(`${regNome(r)}: pastejo ${v === 'continuo' ? 'contínuo' : 'rotacionado'}`);
+    const juntas = regsJuntas(r);
+    if (juntas.length > 1 && !confirm(`${juntas.map(regNome).join(' e ')} ficam dentro do mesmo perímetro. Mudar todos para pastejo ${v === 'continuo' ? 'contínuo' : 'rotacionado'}?`)) return;
+    if (v === 'continuo') { // no contínuo o gado fica no pasto inteiro: mantém uma ocupação só
+      const abertos = juntas.flatMap(x => seqReg(x).map(p => ocupante(p.id)).filter(Boolean));
+      if (abertos.length > 1) { if (!confirm(`Há gado em ${abertos.length} piquetes. No contínuo fica uma ocupação por pasto: os outros lotes saem agora. Continuar?`)) return; abertos.slice(1).forEach(o => { o.sai = now(); }); }
+    }
+    ST.cfg.tipo = Object.assign({}, ST.cfg.tipo || {}); juntas.forEach(x => { ST.cfg.tipo[x] = v; });
+    mudou(`${juntas.map(regNome).join(' + ')}: pastejo ${v === 'continuo' ? 'contínuo' : 'rotacionado'}`);
+  });
+  box.querySelectorAll('[data-cont]').forEach(cd => {
+    const r = cd.dataset.cont, q = seqReg(r), oc = () => q.map(p => ocupante(p.id)).find(Boolean);
+    const inp = cd.querySelector('[data-cent]');
+    if (inp) inp.onchange = () => {
+      const t = fromDate(inp.value); if (t == null) return; if (t > now()) { toast('A data não pode ser no futuro.'); return renderPlanilha(); }
+      const o = oc();
+      if (o) { const ant = ST.ev.filter(e => e.lote === o.lote && e !== o && e.sai != null && e.sai > t).length; if (ant) { toast('Essa data cai antes do pastejo anterior deste lote.'); return renderPlanilha(); } o.ent = t; return mudou(`${regNome(r)} (contínuo): entrada do gado em ${fD(t)}`); }
+      let l = lotesDaRegiao(r)[0] || ST.lotes.find(x => !aberto(x.id) && regLote(x) === r);
+      if (!l) { const c = prompt(`${regNome(r)} ainda não tem lote. Será criado o "Lote ${regNome(r)}".\nQuantas cabeças? (pode deixar em branco)`, ''); if (c === null) return renderPlanilha(); l = novoLoteReg(r); const n = Math.round(+String(c).replace(',', '.')); if (n > 0) l.cab = n; }
+      confirmarMudanca(l, q[0].id, t);
+    };
+    const bs = cd.querySelector('[data-csai]');
+    if (bs) bs.onclick = () => janelaData(`Retirar o gado de ${esc(regNome(r))}?`, 'Informe quando o gado saiu do pasto.', 'Retirar', '', t => {
+      const o = oc(); if (!o) return; if (t <= o.ent) { toast('A saída precisa ser depois da entrada.'); return false; }
+      o.sai = t; delete recibos[o.lote]; mudou(`${regNome(r)} (contínuo): gado retirado em ${fDT(t)}`);
+    });
   });
   box.querySelectorAll('[data-pausar]').forEach(b => b.onclick = () => pausarRegiao(b.dataset.pausar));
   box.querySelectorAll('[data-retomar]').forEach(b => b.onclick = () => retomarRegiao(b.dataset.retomar));
@@ -3966,11 +4081,27 @@ function lixoGravar(id, item) { // item null = tira da lixeira
 }
 const lixoRot = x => `${x.tipo === 'lote' ? (/^lote\b/i.test(x.nome) ? '' : 'Lote ') : 'Pasto '}${x.nome}${x.reg && x.tipo !== 'lote' ? ' (' + x.reg + ')' : ''}`;
 // pastos que estão no mapa (com desenho), para ligar a um pasto cadastrado sem desenho
+// grava os nomes já padronizados (CASA_A → CASA A) em pastos, lotes e dados por região; roda sozinho ao abrir
+function padronizarNomes() {
+  if (NV.on && NV.papel === 'campo') return false;
+  let mudou_ = false;
+  ST.pastos.forEach(p => { const n = normReg(p.reg); if ((p.reg || '') !== n) { p.reg = n; mudou_ = true; } });
+  ST.lotes.forEach(l => {
+    if (l.reg != null && l.reg !== '' && l.reg !== normReg(l.reg)) { l.reg = normReg(l.reg); mudou_ = true; }
+    if (/_/.test(l.nome || '')) { l.nome = l.nome.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim(); mudou_ = true; }
+  });
+  ['zoo', 'pausa', 'tipo'].forEach(k => { const o = ST.cfg[k]; if (!o) return; const n = {}; let dif = false;
+    Object.keys(o).forEach(r => { const nr = normReg(r); if (nr !== r) dif = true; if (n[nr] == null) n[nr] = o[r]; else if (typeof n[nr] === 'object' && typeof o[r] === 'object') n[nr] = Object.assign({}, o[r], n[nr]); });
+    if (dif) { ST.cfg[k] = n; mudou_ = true; } });
+  if (mudou_) { agrupar(); mudou('Nomes de região padronizados (sem "_")'); }
+  return mudou_;
+}
 // renomeia a região em tudo: piquetes, lotes, dados da aba Pastos, pausa e filtro
 function renomearRegiao(de, para) {
+  de = normReg(de); para = normReg(para);
   if (!para || de === para) return;
   ST.pastos.forEach(x => { if (regDe(x) === de) x.reg = para; });
-  ST.lotes.forEach(l => { if ((l.reg || '').trim() === de) l.reg = para; });
+  ST.lotes.forEach(l => { if (normReg(l.reg) === de || regLote(l) === de) { l.reg = para; if (normReg(l.nome) === normReg('Lote ' + de)) l.nome = 'Lote ' + para; } });
   ['zoo', 'pausa', 'tipo'].forEach(k => { const o = ST.cfg[k]; if (o && o[de] != null && o[para] == null) { ST.cfg[k] = Object.assign({}, o); ST.cfg[k][para] = o[de]; delete ST.cfg[k][de]; } });
   if (ST.cfg.filtro === de) ST.cfg.filtro = para;
   agrupar();
@@ -4074,7 +4205,7 @@ function ser(col, o, i) {
   if (col === 'lotes') return { nome: o.nome || '', cab: o.cab ?? null, cor: o.cor || '#B4532E', reg: o.reg || '' };
   return { lote: o.lote, pasto: o.pasto, ent: o.ent, sai: o.sai ?? null, est: !!o.est, adiado: o.adiado ?? null };
 }
-const cfgNuvem = () => ({ ocup: +ST.cfg.ocup, desc: +ST.cfg.desc, hora: +ST.cfg.hora, folga: +ST.cfg.folga, mig: +ST.cfg.mig || 0, tel: ST.cfg.tel || '', faz: ST.cfg.faz || '', abas: ST.cfg.abas || {}, pausa: ST.cfg.pausa || {}, zoo: ST.cfg.zoo || {}, tipo: ST.cfg.tipo || {}, macros: JSON.stringify(ST.cfg.macros || []) });
+const cfgNuvem = () => ({ ocup: +ST.cfg.ocup, desc: +ST.cfg.desc, hora: +ST.cfg.hora, folga: +ST.cfg.folga, mig: +ST.cfg.mig || 0, tel: ST.cfg.tel || '', faz: ST.cfg.faz || '', abas: ST.cfg.abas || {}, pausa: ST.cfg.pausa || {}, zoo: ST.cfg.zoo || {}, tipo: ST.cfg.tipo || {}, perims: JSON.stringify(ST.cfg.perims || []), macros: JSON.stringify(ST.cfg.macros || []) });
 const arrDe = col => col === 'pastos' ? ST.pastos : col === 'lotes' ? ST.lotes : ST.ev;
 
 // envia para a nuvem só o que mudou desde o último estado conhecido
