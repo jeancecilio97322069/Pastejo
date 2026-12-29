@@ -1055,6 +1055,11 @@ svg.pausa{width:.85em;height:.85em;vertical-align:-.05em;display:inline-block}
 .card.zoo tr.calc td{font-weight:700;color:var(--mata)}
 .pinfo th{font-size:12px}.pinfo td{font-size:13px}
 .nutdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.logbts{display:flex;flex-direction:column;gap:4px;margin-left:auto;align-self:flex-start}
+.vqlista{max-height:50vh;overflow:auto;border:1px solid var(--linha);border-radius:8px;margin:8px 0;padding:4px 8px}
+.vqit{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--linha);font-size:13px}
+.vqit input{margin-top:3px;flex:none}.vqfil{font-size:13px}
+.nvst.erro{color:#ffb4a8!important;font-weight:700;cursor:help}
 .pausadas{padding:8px 12px 0;display:flex;flex-direction:column;gap:6px}
 .pausada{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;background:#EEF2F7;border:1px dashed #8AA6C4;border-radius:8px;padding:7px 10px;font-size:13.5px}
 .passcard select{font-size:16px;padding:8px;border:1px solid var(--linha);border-radius:8px}
@@ -1229,6 +1234,8 @@ details.mais .bmanter{width:100%;margin:2px 0 8px}
       <label class="drop" id="dropM" style="margin-top:8px"><b>Importar regiões</b> (polígonos gerais, ex.: Califórnia e Jamaica — SHP com .dbf/.prj, ZIP, KML ou KMZ, campo <b>REGIAO</b>)<br><span class="hint">O filtro “Região” do topo passa a mostrar só os pastos e lotes que ficam dentro da região escolhida. Importar de novo uma região com o mesmo nome substitui o desenho dela.</span>
         <input type="file" id="fM" multiple accept=".kml,.kmz,.zip,.shp,.dbf,.prj,.shx,.cpg" hidden></label>
       <div id="mList" class="hint" style="margin:6px 0 0"></div>
+      <div class="row so-admin" style="gap:8px;margin-top:10px;flex-wrap:wrap"><button class="peq" id="bPadNomes">Padronizar nomes de região (tirar “_”)</button><button class="peq" id="bJuntaDup">Juntar piquetes duplicados</button></div>
+      <div class="hint so-admin" style="margin:4px 0 0">Só rodam quando você clicar, e mostram antes o que vai mudar.</div>
 
       <div class="tw" style="margin-top:10px"><table>
         <thead><tr><th></th><th>#</th><th>Pasto</th><th>Região</th><th style="text-align:right">Área (ha)</th><th>Dias no pasto</th><th>Dias recuperação</th><th>Gado desde</th><th></th></tr></thead>
@@ -2083,10 +2090,28 @@ function calcularMudancas(last, cols, cfgLast) {
 }
 function desfTexto(inv) { if (!inv.length) return null; const j = JSON.stringify(inv); return j.length < 700000 ? j : null; }
 // volta os itens de um registro ao estado de antes daquela alteração
+const quandoReg = g => { const d = new Date(g.t); return `${fD(g.t)} ${z2(d.getHours())}:${z2(d.getMinutes())}`; };
 function desfazerRegistro(g) {
-  let inv; try { inv = JSON.parse(g.desf); } catch (e) { return toast('Não dá para desfazer este registro.'); }
-  const d = new Date(g.t), quando = `${fD(g.t)} ${z2(d.getHours())}:${z2(d.getMinutes())}`;
+  if (!g.desf) return toast('Não dá para desfazer este registro.');
+  const quando = quandoReg(g);
   if (!confirm(`Desfazer a alteração de ${quando}?\n\n• ${g.itens.join('\n• ')}\n\nOs itens voltam a como estavam antes dela. Se algum deles foi mudado de novo depois, essa mudança posterior também volta.`)) return;
+  if (!aplicarInverso(g)) return toast('Não dá para desfazer este registro.');
+  ultimo = null; recibosLimpos();
+  mudou(`Desfeita a alteração de ${quando} (${g.quem}): ${g.itens.join('; ')}`);
+  toast('Alteração desfeita.');
+}
+// volta várias alterações de uma vez, da mais nova para a mais antiga (estado de antes da mais antiga)
+function voltarVarios(lista) {
+  const ok = [], sem = [];
+  lista.slice().sort((a, b) => b.t - a.t).forEach(g => { if (g.desf && aplicarInverso(g)) ok.push(g); else sem.push(g); });
+  if (!ok.length) return toast('Nenhuma das alterações escolhidas pode ser desfeita.');
+  ultimo = null; recibosLimpos();
+  const ant = ok[ok.length - 1];
+  mudou(`Voltado ao estado de antes de ${quandoReg(ant)}: ${ok.length} alteração(ões) desfeitas (${[...new Set(ok.map(g => g.quem))].join(', ')})`);
+  toast(`${ok.length} alteração(ões) desfeitas.${sem.length ? ` ${sem.length} não tinham como desfazer.` : ''}`, 6000);
+}
+function aplicarInverso(g) {
+  let inv; try { inv = JSON.parse(g.desf); } catch (e) { return false; }
   const des = (col, id, x) => {
     if (col === 'pastos') { let geo = null; try { geo = x.geo ? JSON.parse(x.geo) : null; } catch (e) { } return { id, nome: x.nome, reg: x.reg || '', ha: x.ha ?? null, ocup: x.ocup ?? null, desc: x.desc ?? null, geo }; }
     if (col === 'lotes') return { id, nome: x.nome, cab: x.cab ?? null, cor: x.cor || '#B4532E', reg: x.reg || '' };
@@ -2114,9 +2139,26 @@ function desfazerRegistro(g) {
     Object.keys(c).forEach(k => { if (modo === 'parcial' || SEGUROS.includes(k)) { if (c[k] === null) delete ST.cfg[k]; else ST.cfg[k] = typeof c[k] === 'object' ? JSON.parse(JSON.stringify(c[k])) : c[k]; } });
   });
   voltaram.forEach(id => { if (lixoLista().some(x => x.id === id)) lixoGravar(id, null); }); // voltou: sai da lixeira
-  ultimo = null; recibosLimpos();
-  mudou(`Desfeita a alteração de ${quando} (${g.quem}): ${g.itens.join('; ')}`);
-  toast('Alteração desfeita.');
+  return true;
+}
+// janela: escolher as alterações a voltar a partir de um registro
+function abrirVoltar(lista, i0) {
+  const alvo = lista.slice(0, i0 + 1); // a lista está da mais nova para a mais antiga
+  const ov = $('passOv');
+  ov.innerHTML = `<div class="passcard" style="max-width:640px;text-align:left"><h3>Voltar ao estado de antes de ${quandoReg(lista[i0])}</h3>
+    <p class="t">Estas alterações serão desfeitas, da mais nova para a mais antiga. Desmarque as que devem ficar (ex.: lançamentos certos feitos depois).</p>
+    <div class="vqfil">Marcar só de: <select id="vqQuem"><option value="">todos</option>${[...new Set(alvo.map(g => g.quem))].map(q => `<option>${esc(q)}</option>`).join('')}</select></div>
+    <div class="vqlista">${alvo.map((g, k) => `<label class="vqit"><input type="checkbox" data-vq="${k}" ${g.desf ? 'checked' : 'disabled'}><span><b>${quandoReg(g)}</b> · ${esc(g.quem)}${g.desf ? '' : ' <i>(não dá para desfazer)</i>'}<br><span class="t">${esc(g.itens.slice(0, 3).join(' · '))}${g.itens.length > 3 ? ` · +${g.itens.length - 3}` : ''}</span></span></label>`).join('')}</div>
+    <button class="bsim" id="vqSim">Desfazer as marcadas</button><button class="bnao" id="vqNao">Cancelar</button></div>`;
+  ov.hidden = false;
+  $('vqNao').onclick = () => { ov.hidden = true; };
+  $('vqQuem').onchange = () => { const q = $('vqQuem').value; ov.querySelectorAll('[data-vq]').forEach(cb => { if (!cb.disabled) cb.checked = !q || alvo[+cb.dataset.vq].quem === q; }); };
+  $('vqSim').onclick = () => {
+    const sel = [...ov.querySelectorAll('[data-vq]')].filter(cb => cb.checked).map(cb => alvo[+cb.dataset.vq]);
+    if (!sel.length) return toast('Nenhuma alteração marcada.');
+    if (!confirm(`Desfazer ${sel.length} alteração(ões)? Fica registrado em Alterações e dá para desfazer de novo.`)) return;
+    ov.hidden = true; voltarVarios(sel);
+  };
 }
 function recibosLimpos() { for (const k in recibos) delete recibos[k]; }
 function iniciarRegistroLocal() { LOC.last = fotoEstado(); LOC.cfg = JSON.stringify(cfgNuvem()); }
@@ -2144,6 +2186,7 @@ function assinarLogs() {
 }
 const semAcento = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const LOGDIA = { k: null, lista: [], carregando: false };
+let LOGTODOS = [];
 function renderLog() {
   const box = $('logBox'), filtroTxt = semAcento(($('logBusca').value || '').trim()).replace(/_/g, ' ');
   const dia = $('logData').value, ini = dia ? fromDate(dia) : null, ini0 = ini != null ? new Date(new Date(ini).setHours(0, 0, 0, 0)).getTime() : null, fim0 = ini0 != null ? ini0 + DAY : null;
@@ -2163,7 +2206,11 @@ function renderLog() {
     lista = LOGDIA.lista;
   }
   if (lista === null) { box.innerHTML = '<div class="aviso">Não foi possível ler o registro. Confira se as regras novas (firestore.rules) foram publicadas no Firebase.</div>'; return; }
-  lista = (lista || []).slice().sort((a, b) => b.t - a.t).map(g => ({ ...g, quem: g.email || g.quem || 'usuário', itens: g.itens || [] }));
+  const norm = g => ({ ...g, quem: g.email || g.quem || 'usuário', itens: g.itens || [] });
+  { const vis = new Set(), todos = []; // para "voltar até antes desta": tudo o que se tem, sem filtro de busca/dia
+    [lista, NV.on ? LOGS.lista : ST.log, LOGDIA.lista].forEach(L => (L || []).forEach(g => { const k = g.t + '|' + (g.uid || g.quem || ''); if (!vis.has(k)) { vis.add(k); todos.push(norm(g)); } }));
+    LOGTODOS = todos.sort((a, b) => b.t - a.t); }
+  lista = (lista || []).slice().sort((a, b) => b.t - a.t).map(norm);
   if (ini0 != null) lista = lista.filter(g => g.t >= ini0 && g.t < fim0);
   if (filtroTxt) lista = lista.map(g => ({ ...g, itens: (semAcento(g.quem).includes(filtroTxt) ? g.itens : g.itens.filter(x => semAcento(x).replace(/_/g, ' ').includes(filtroTxt))) })).filter(g => g.itens.length);
   if (!lista.length) { box.innerHTML = `<div class="vazio">${filtroTxt || dia ? 'Nada encontrado' + (dia ? ' em ' + fDAA(ini0) : '') + '.' : 'Nenhuma alteração registrada ainda. A partir de agora, tudo o que for mudado aparece aqui.'}</div>`; return; }
@@ -2172,9 +2219,10 @@ function renderLog() {
   box.innerHTML = lista.map((g, k) => {
     const d = new Date(g.t), dd = d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
     const cab = dd !== dia_ ? `<div class="logdia">${dd}</div>` : ''; dia_ = dd;
-    return `${cab}<div class="logit"><div class="loghr">${z2(d.getHours())}:${z2(d.getMinutes())}</div><div><div class="logquem">${esc(g.quem)}</div><ul>${g.itens.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>${podeDesf && g.desf ? `<button class="peq logdesf" data-desf="${k}">↶ Desfazer</button>` : ''}</div>`;
+    return `${cab}<div class="logit"><div class="loghr">${z2(d.getHours())}:${z2(d.getMinutes())}</div><div><div class="logquem">${esc(g.quem)}</div><ul>${g.itens.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>${podeDesf ? `<div class="logbts">${g.desf ? `<button class="peq logdesf" data-desf="${k}">↶ Desfazer</button>` : ''}<button class="peq logdesf" data-volta="${k}" title="Desfazer esta e todas as alterações feitas depois dela">⟲ Voltar até antes desta</button></div>` : ''}</div>`;
   }).join('');
   box.querySelectorAll('[data-desf]').forEach(b => b.onclick = () => desfazerRegistro(lista[+b.dataset.desf]));
+  box.querySelectorAll('[data-volta]').forEach(b => b.onclick = () => { const g = lista[+b.dataset.volta]; const i = LOGTODOS.findIndex(x => x.t === g.t && x.quem === g.quem); i >= 0 ? abrirVoltar(LOGTODOS, i) : abrirVoltar(lista, +b.dataset.volta); });
 }
 
 (() => { let tm = null;
@@ -2656,9 +2704,7 @@ function desfazer() {
 }
 
 // ---------- render: painel ----------
-let padronizando = false;
 function render() {
-  if (!padronizando && ST.pastos.length) { padronizando = true; try { if (padronizarNomes() || juntarDuplicados()) return; } finally { padronizando = false; } }
   aplicarAbas();
   setTimeout(atualizarClima, 0);
   renderEquipe();
@@ -3319,6 +3365,8 @@ function renderMacrosLista() {
     + (() => { const fora = regioes().filter(r => !macroDaReg(r)); return fora.length ? ` · <span style="color:#B4532E">fora de qualquer região: ${fora.map(r => esc(regNome(r))).join(', ')}</span>` : ''; })() : '';
   b.querySelectorAll('[data-mdel]').forEach(x => x.onclick = () => { if (!confirm(`Remover a região ${x.dataset.mdel}? Os pastos não são apagados.`)) return; { const rest = macros().filter(m => m.nome !== x.dataset.mdel); ST.cfg.macros = rest.length ? rest : 'off'; } mudou(`Região ${x.dataset.mdel} removida`); });
 }
+$('bPadNomes').onclick = () => { const n = padronizarNomes('contar'); if (!n) return toast('Nenhum nome com “_” para padronizar.'); if (confirm(`${n} cadastro(s) com “_” ou nome fora do padrão. Padronizar agora (ex.: CASA_A → CASA A)?`)) padronizarNomes(); };
+$('bJuntaDup').onclick = () => { const m = juntarDuplicados('contar'); if (!m || !m.length) return toast('Nenhum piquete duplicado encontrado.'); if (confirm(`Piquetes repetidos (mesma região, nome e lugar):\n• ${m.join('\n• ')}\n\nJuntar? Fica um de cada, com todo o histórico.`)) juntarDuplicados(); };
 $('fM').onchange = () => { const fl = Array.from($('fM').files); $('fM').value = ''; if (fl.length) importarMacros(fl); };
 const dm = $('dropM');
 ['dragover', 'dragenter'].forEach(ev => dm.addEventListener(ev, e => { e.preventDefault(); dm.classList.add('over'); }));
@@ -4013,8 +4061,11 @@ function statusNuvem() {
   if (!NV.on) { el.textContent = ''; el.hidden = true; return; }
   el.hidden = false;
   const pend = Object.values(NV.meta).some(m => m && m.pend), off = navigator.onLine === false || Object.values(NV.meta).some(m => m && m.cache && !m.pend && navigator.onLine === false);
-  el.className = 'nvst' + (off ? ' off' : pend ? ' pend' : '');
-  el.textContent = off ? '● offline · salvo no aparelho' : pend ? '● enviando…' : '● sincronizado';
+  const erro = NV.erroSalvar;
+  el.className = 'nvst' + (erro ? ' erro' : off ? ' off' : pend ? ' pend' : '');
+  el.textContent = erro ? '● não salvou na nuvem' : off ? '● offline · salvo no aparelho' : pend ? '● enviando…' : '● sincronizado';
+  el.title = erro ? 'Erro: ' + erro : '';
+  clearTimeout(NV.tmPend); if (pend && !off && !erro) NV.tmPend = setTimeout(() => { if (Object.values(NV.meta).some(m => m && m.pend)) { el.textContent = '● enviando… (sem resposta da nuvem)'; el.title = 'Há mais de 30 s esperando a nuvem confirmar. Verifique a internet ou recarregue a página.'; } }, 30000);
 }
 window.addEventListener('online', statusNuvem); window.addEventListener('offline', statusNuvem);
 
@@ -4034,7 +4085,7 @@ function lixoGravar(id, item) { // item null = tira da lixeira
 const lixoRot = x => `${x.tipo === 'lote' ? (/^lote\b/i.test(x.nome) ? '' : 'Lote ') : 'Pasto '}${x.nome}${x.reg && x.tipo !== 'lote' ? ' (' + x.reg + ')' : ''}`;
 // pastos que estão no mapa (com desenho), para ligar a um pasto cadastrado sem desenho
 // piquetes duplicados (mesma região, mesmo nome e mesmo lugar): fica um só, com todo o histórico
-function juntarDuplicados() {
+function juntarDuplicados(so) {
   if (NV.on && NV.papel !== 'admin') return false;
   const cen = p => { const o = p.geo && p.geo[0]; if (!o || !o.length) return null; return [o.reduce((a, v) => a + v[0], 0) / o.length, o.reduce((a, v) => a + v[1], 0) / o.length]; };
   const perto = (a, b) => a && b && Math.hypot((a[0] - b[0]) * 111000, (a[1] - b[1]) * 103000) < 20;
@@ -4049,19 +4100,21 @@ function juntarDuplicados() {
       const n = x => ST.ev.filter(e => e.pasto === x.id).length + (ocupante(x.id) ? 1000 : 0);
       const [fica, sai] = n(q) > n(p) ? [q, p] : [p, q];
       if (ocupante(fica.id) && ocupante(sai.id)) return; // os dois com gado: não mexe
-      ST.ev.forEach(e => { if (e.pasto === sai.id) e.pasto = fica.id; });
-      if (!fica.geo && sai.geo) fica.geo = sai.geo; if (fica.ha == null && sai.ha != null) fica.ha = sai.ha;
+      if (so !== 'contar') { ST.ev.forEach(e => { if (e.pasto === sai.id) e.pasto = fica.id; });
+        if (!fica.geo && sai.geo) fica.geo = sai.geo; if (fica.ha == null && sai.ha != null) fica.ha = sai.ha; }
       remover.add(sai.id); msg.push(`${regNome(regDe(p))} - ${p.nome}`);
     });
   });
   if (!remover.size) return false;
+  if (so === 'contar') return msg;
   ST.pastos = ST.pastos.filter(p => !remover.has(p.id));
   agrupar(); mudou(`Piquetes duplicados juntados: ${msg.join(', ')}`);
   return true;
 }
-// grava os nomes já padronizados (CASA_A → CASA A) em pastos, lotes e dados por região; roda sozinho ao abrir
-function padronizarNomes() {
-  if (NV.on && NV.papel === 'campo') return false;
+// grava os nomes já padronizados (CASA_A → CASA A) em pastos, lotes e dados por região; só pelo botão em Configurações
+function padronizarNomes(so) {
+  if (NV.on && NV.papel !== 'admin') return false;
+  if (so === 'contar') { const a = ST.pastos.filter(p => (p.reg || '') !== normReg(p.reg)).length + ST.lotes.filter(l => /_/.test(l.nome || '') || (l.reg && l.reg !== normReg(l.reg))).length; return a; }
   let mudou_ = false;
   ST.pastos.forEach(p => { const n = normReg(p.reg); if ((p.reg || '') !== n) { p.reg = n; mudou_ = true; } });
   ST.lotes.forEach(l => {
@@ -4203,7 +4256,8 @@ function sincronizar(extra) {
       else if (op[0] === 'log') b.set(F.doc(F.collection(NV.db, 'fazendas', NV.fid, 'logs')), op[1]);
       else b.update(F.doc(NV.db, 'fazendas', NV.fid), { cfg: op[1] });
     });
-    b.commit().catch(e => { toast('Não foi salvo na nuvem: ' + msgErro(e), 6000); });
+    b.commit().then(() => { if (NV.erroSalvar) { NV.erroSalvar = null; statusNuvem(); } })
+      .catch(e => { NV.erroSalvar = msgErro(e); statusNuvem(); toast('Não foi salvo na nuvem: ' + NV.erroSalvar, 8000); });
   }
   statusNuvem();
 }
