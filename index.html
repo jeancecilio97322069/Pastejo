@@ -3739,7 +3739,10 @@ function agendaRegiao(r) {
   }
   // volta da boiada a cada pasto (próxima volta do giro) = recuperação do pasto
   let cur = ent;
-  for (let k = 0; k < n; k++) { const L = linhas[k]; L.volta = cur; L.recup = (cur - L.sai) / DAY; cur = prazoDe(cur, L.p); }
+  for (let k = 0; k < n; k++) { const L = linhas[k]; L.volta = cur; cur = prazoDe(cur, L.p); }
+  // recuperação = soma dos "Dias Anterior" dos outros pastos da região (sem histórico, usa os dias previstos dele)
+  linhas.forEach(L => { const d = diasAntValor(L.p, occ); L.ant = d != null ? d : L.dias; });
+  linhas.forEach(L => { L.recup = linhas.reduce((s, x) => s + (x === L ? 0 : x.ant), 0); });
   return { occ, seq, linhas, outros: abertos.filter(e => e !== occ) };
 }
 const dCurta = t => `${SEM[new Date(t).getDay()]} ${fD(t)}`;
@@ -3804,10 +3807,11 @@ function renderZoo() {
 // tipo de pastejo por região: contínuo não gira, não entra na Agenda nem no calendário
 const continuo = r => { const t = (ST.cfg.tipo || {})[r]; return t ? t === 'continuo' : seqReg(r).length < 2; };
 const corNut = r => { const n = zooDe(r).nut; return n === 'MUB' ? '#1F6FD1' : n === 'Ração' ? '#E5B000' : null; };
-function diasAnterior(p, occ) {
+function diasAntValor(p, occ) {
   const e = ST.ev.filter(x => x.pasto === p.id && x.sai != null && x !== occ && !x.prev).sort((a, b) => b.ent - a.ent)[0];
-  return e ? fNum((e.sai - e.ent) / DAY) : '—';
+  return e ? (e.sai - e.ent) / DAY : null;
 }
+function diasAnterior(p, occ) { const d = diasAntValor(p, occ); return d != null ? fNum(d) : '—'; }
 function renderPlanilha() {
   const box = $('plBox'), rs = regioes().filter(regOk);
   if (!rs.length) { box.innerHTML = '<div class="vazio">Cadastre os pastos em “Configurações”.</div>'; return; }
